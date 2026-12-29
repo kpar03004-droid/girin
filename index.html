@@ -1,0 +1,943 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>기린월드 제작 추천</title>
+<meta name="description" content="유저가 만든 비공식 계산기. 지금 시세로 어떤 비약과 요리가 가장 많이 남는지 보여 줌">
+<meta name="robots" content="noindex">
+<link rel="icon" id="icon">
+<style>
+/* 색은 물건에만 쓴다. 비약과 요리의 색은 look.js 가 정하고, 나머지는 회색 한 줄기로만 칠한다. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f1f3f3, #16191b);
+  --well: light-dark(#fff, #212629);
+  --ink: light-dark(#14181a, #eef1f1);
+  --soft: light-dark(#4b5458, #b2babd);
+  --faint: light-dark(#626c70, #8f989c);
+  --line: light-dark(rgb(20 24 26 / .14), rgb(238 241 241 / .13));
+  /* 도트처럼 모서리를 한 칸 덜어 낸다 */
+  --notch: polygon(0 var(--cut), var(--cut) var(--cut), var(--cut) 0, calc(100% - var(--cut)) 0, calc(100% - var(--cut)) var(--cut), 100% var(--cut), 100% calc(100% - var(--cut)), calc(100% - var(--cut)) calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, var(--cut) 100%, var(--cut) calc(100% - var(--cut)), 0 calc(100% - var(--cut)));
+}
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--page); color: var(--ink); font: 400 16px/1.5 "Noto Sans KR", "Malgun Gothic", sans-serif; font-variant-numeric: tabular-nums; word-break: keep-all; }
+b, th { font-weight: 600; }
+h1, h2 { font-size: 18px; font-weight: 700; line-height: 1.4; }
+ul, ol { padding: 0; list-style: none; }
+.quiet, small { color: var(--soft); font-size: 14px; }
+.dot { display: block; image-rendering: pixelated; flex: none; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+.bar, main { max-width: 1520px; margin-inline: auto; padding-inline: clamp(16px, 3vw, 40px); }
+main { padding-bottom: 80px; }
+
+/* 맨 위 줄 */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 32px; padding-block: 16px; }
+.bar h1 { font-size: 16px; margin-right: auto; }
+.switches, .times { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; color: var(--soft); font-size: 14px; }
+.times b { color: var(--ink); }
+.switches label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.switches input { width: 16px; height: 16px; margin: 0; accent-color: var(--ink); }
+.late, .late b { color: light-dark(#b3261e, #ff9a8f); }
+.plain { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.fetch { inset: 56px clamp(16px, 3vw, 40px) auto auto; width: 320px; padding: 20px 24px; border: 1px solid var(--line); border-radius: 4px; background: var(--well); color: var(--ink); box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.fetch ol { margin-top: 12px; padding-left: 20px; list-style: decimal; display: grid; gap: 8px; }
+.fetch a { color: inherit; font-weight: 600; text-underline-offset: 4px; }
+kbd { padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font: inherit; font-size: 14px; }
+
+.fetch > p { margin-top: 12px; }
+.send { padding: 4px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--ink); color: var(--page); font: inherit; font-size: 14px; line-height: 24px; cursor: pointer; }
+.fetch > .send { margin-top: 16px; }
+.fetch input { display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 14px; }
+
+/* 왼쪽은 비약, 오른쪽은 요리 */
+.columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; }
+.columns > :only-child { grid-column: 1 / -1; }
+.wait { padding: 64px 0; color: var(--soft); }
+/* 스펙, 1순위, 2~3순위를 양쪽이 같은 높이에서 시작한다 */
+.best { display: grid; grid-template: subgrid / minmax(0, 1fr); grid-row: span 3; row-gap: 12px; }
+
+/* 내 스펙 */
+.spec { display: flex; flex-wrap: wrap; align-items: center; align-self: end; gap: 8px 20px; }
+.spec label { display: flex; align-items: center; gap: 8px; }
+.spec .type { width: 3.4em; margin: 0; }
+.spec p { width: 100%; }
+.spec details[open] { width: 100%; }
+.spec summary { padding: 4px 0; }
+.books { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 8px 0; }
+
+/* 지금 제일 좋은 것 */
+.poster { --cut: 8px; container-type: inline-size; clip-path: var(--notch); }
+.poster--none { background: var(--well); }
+.poster-in { display: grid; grid: "text pic" 1fr "load load" auto / minmax(0, 1fr) auto; height: 100%; }
+.poster-text { grid-area: text; align-self: center; }
+.poster-title { grid-area: title; padding: 32px 32px 0; }
+.poster-label { font-size: 18px; font-weight: 600; }
+.poster-name { margin: 4px 0 12px -2px; font-size: clamp(36px, 8.6cqw, 84px); font-weight: 800; line-height: 1.12; letter-spacing: -.02em; }
+.poster-say { grid-area: say; padding: 0 32px 32px; }
+.poster-rate { font-size: clamp(20px, 3.4cqw, 30px); line-height: 1.3; }
+.poster-rate b { font-weight: 700; }
+.poster-fact { margin-top: 8px; }
+.slot { --cut: 3px; display: grid; place-items: center; aspect-ratio: 1; background: rgb(0 0 0 / .3); clip-path: var(--notch); }
+.slot .dot { width: 86%; height: auto; }
+.poster-pic { --cut: 8px; grid-area: pic; align-self: center; width: 208px; margin: 32px 32px 32px 0; }
+.load { grid-area: load; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 24px; padding: 20px 32px; background: rgb(0 0 0 / .15); }
+.benches { flex: 1 1 calc(var(--n) * 40px); min-width: 0; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 56px)); gap: 4px; }
+.benches li { grid-column: span var(--k); display: grid; grid-template-columns: subgrid; row-gap: 4px; }
+.bench-name { grid-column: 1 / -1; font-size: 15px; line-height: 1.35; }
+.load-sum { font-size: 15px; line-height: 1.4; }
+.load-sum b { display: block; font-size: 26px; font-weight: 700; line-height: 1.25; }
+@container (width < 560px) {
+  .poster-in { grid: "title pic" auto "say say" 1fr "load load" auto / minmax(0, 1fr) auto; }
+  .poster-text { display: contents; }
+  .poster-title { align-self: center; padding: 24px 16px 0 24px; }
+  .poster-pic { --cut: 5px; width: 96px; margin: 24px 24px 12px 0; }
+  .poster-say { padding: 0 24px 24px; }
+  .load { padding: 20px 24px; }
+}
+/* 칸이 좁아 이름과 대수가 한 줄에 안 들어갈 때는 모두 두 줄로 맞춘다 */
+@container (width < 700px) { .benches:has(li + li) .bench-name b { display: block; } }
+
+/* 아직 안 판 것 */
+.stock { display: flex; flex-wrap: wrap; gap: 16px 48px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+.stock[hidden] { display: none; }
+.stock ul { display: flex; flex-wrap: wrap; gap: 16px 48px; }
+.stock li { display: flex; gap: 12px; align-items: center; }
+
+/* 가진 재료로 만들 것 */
+.own { margin-top: 8px; }
+.own li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.own-name { font-size: 18px; }
+.own-net { text-align: right; }
+.next { margin-top: 0; }
+.next li:first-child { border-top: 0; }
+.own-net small { display: block; }
+.own-net b { display: block; font-size: 22px; font-weight: 700; line-height: 1.25; }
+.own:not(.next) li:first-child { grid-template-columns: 80px minmax(0, 1fr) auto; }
+.own:not(.next) li:first-child .own-name { font-size: 22px; }
+.own:not(.next) li:first-child .own-net b { font-size: 30px; }
+.have { columns: 260px; column-gap: 32px; }
+.have li { display: flex; align-items: center; gap: 8px; padding: 4px 0; break-inside: avoid; }
+.have span { flex: 1; min-width: 0; }
+
+/* 표 */
+.columns--lists { margin-top: 32px; }
+.job { container-type: inline-size; }
+.head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; }
+.head h2 { min-height: 34px; line-height: 34px; }
+.head p { grid-column: 1 / -1; line-height: 36px; }
+.own + .head, .quiet + .head, .job table + .head, .note + .head, .job details + .head { margin-top: 48px; }
+table { --x: 12px; width: 100%; border-collapse: collapse; }
+.job > table, .job details > table { margin-top: 8px; }
+thead th { padding: 4px var(--x); color: var(--faint); font-size: 14px; font-weight: 400; text-align: left; }
+tbody th, tbody td { padding: 8px var(--x); border-top: 1px solid var(--line); text-align: left; }
+th:first-child, td:first-child { padding-left: 0; }
+th:last-child, td:last-child { padding-right: 0; }
+.num, thead .num { text-align: right; white-space: nowrap; }
+.goods th:first-child { width: 40%; }
+.name > span { min-width: 0; }
+td small { display: block; }
+.name { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.name small { display: none; font-weight: 400; }
+button.name { width: 100%; cursor: pointer; }
+button.name::after { content: ""; flex: none; width: 7px; height: 7px; border: solid var(--faint); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -2px; }
+button.name[aria-expanded=true]::after { rotate: 225deg; translate: 0 2px; }
+button.name:hover { text-decoration: underline; text-underline-offset: 4px; }
+.rate { width: 34%; }
+.meter { display: grid; grid-template-columns: minmax(0, 1fr) 5em; align-items: center; gap: 12px; }
+.meter i { height: 12px; }
+.meter b { text-align: right; }
+.note { margin-top: 12px; color: var(--soft); font-size: 14px; }
+summary { width: fit-content; padding: 12px 0; color: var(--soft); cursor: pointer; }
+.detail > td { padding: 16px 20px 20px; background: var(--well); border-top: 0; }
+.detail table { width: auto; margin: 8px 0 16px; font-size: 14px; }
+.detail table th, .detail table td { padding-block: 4px; }
+.detail li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 0; }
+.detail .plain { margin-top: 12px; }
+.type { width: 4.6em; padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--well); color: var(--ink); font: inherit; font-variant-numeric: inherit; text-align: right; appearance: textfield; margin-right: 4px; }
+.type::-webkit-inner-spin-button { display: none; }
+.type:hover { border-color: var(--faint); }
+.detail .type { background: var(--page); }
+.poster .type { border-color: currentColor; background: rgb(0 0 0 / .1); color: inherit; }
+.poster .type, .next .type { padding-block: 0; }
+.choice { display: flex; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.choice button { padding: 4px 12px; border: 0; background: none; color: var(--soft); font: inherit; font-size: 14px; line-height: 24px; cursor: pointer; }
+.choice button[aria-pressed=true] { background: var(--ink); color: var(--page); }
+@container (width < 620px) {
+  .wide { display: none; }
+  button.name small { display: block; }
+  .rate { width: 40%; }
+  .detail > td { padding: 16px; }
+}
+@container (width < 400px) {
+  .job table { --x: 6px; }
+  .count { display: none; }
+  .goods .name small { display: block; }
+  .goods th:first-child { width: 52%; }
+  .detail thead .num { white-space: normal; }
+}
+
+.basis { margin-top: 56px; border-top: 1px solid var(--line); }
+.basis dl { display: grid; grid-template-columns: max-content minmax(0, 72ch); gap: 8px 32px; padding: 8px 0 20px; }
+.basis dt { font-weight: 600; }
+.basis dd { margin: 0; color: var(--soft); }
+
+@media (width < 980px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .columns--lists { gap: 56px; }
+}
+@media (width < 560px) {
+  .bar h1 { width: 100%; }
+  .basis dl { grid-template-columns: 1fr; gap: 0; }
+  .basis dd { margin-bottom: 12px; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <h1>기린월드 제작 추천</h1>
+  <div class="switches" id="switches"></div>
+  <div class="times" id="times"></div>
+</header>
+<main>
+  <div class="columns" id="posters"><p class="wait">시세를 읽는 중</p></div>
+  <section class="stock" id="stock" hidden></section>
+  <div class="columns columns--lists" id="lists"></div>
+  <details class="basis" id="basis" hidden></details>
+  <p class="note">유저가 만든 비공식 계산기. 상점 시세와 거래소 평균은 기린월드 홈페이지에 공개된 값</p>
+</main>
+<div id="fetch" class="fetch" popover>
+  <h2>거래소 평균 새로 받기</h2>
+  <ol>
+    <li><a href="https://giraffemc.com/market-prices.json" target="_blank" rel="noreferrer">거래소 시세 열기</a></li>
+    <li>열린 화면에서 <kbd>Ctrl</kbd> <kbd>S</kbd>, 다운로드 폴더에 저장</li>
+    <li id="fetched"></li>
+  </ol>
+</div>
+<div id="share" class="fetch" popover></div>
+<script>SHARED = {"shop":{"updatedAt":"2026-12-29 21:00:27","nextAt":"2026-12-29T15:00:00.000Z","items":{"희귀 감자 수프":{"price":20,"base":18},"고급 제련의 비약":{"price":200,"base":181},"고급 볼칸의 비약":{"price":190,"base":172},"고급 물결의 비약":{"price":159,"base":144},"토마토 파스타":{"price":255,"base":231},"오이냉국":{"price":266,"base":241},"담금질의 비약":{"price":160,"base":145},"희귀 비트 샐러드":{"price":321,"base":291},"고급 레몬 세비체":{"price":289,"base":262},"고급 키위 소스 구이":{"price":289,"base":262},"화덕의 비약":{"price":75,"base":68},"고급 담금질의 비약":{"price":173,"base":157},"나이테의 비약":{"price":152,"base":138},"희귀 미식의 비약":{"price":187,"base":170},"결실의 비약":{"price":155,"base":141},"애호박볶음":{"price":264,"base":241},"고급 오이냉국":{"price":287,"base":262},"고급 레몬구이":{"price":285,"base":262},"희귀 애호박볶음":{"price":330,"base":304},"고급 양배추찜":{"price":282,"base":262},"고급 옥수수전":{"price":270,"base":251},"미식의 비약":{"price":145,"base":135},"키위 카르파초":{"price":248,"base":231},"희귀 숲의 비약":{"price":135,"base":126},"숲의 비약":{"price":106,"base":99},"희귀 이슬의 비약":{"price":31,"base":29},"고급 감자 수프":{"price":16,"base":15},"고급 토트의 비약":{"price":145,"base":136},"희귀 결실의 비약":{"price":194,"base":182},"비트 샐러드":{"price":246,"base":231},"고급 양배추전골":{"price":279,"base":262},"고급 바다거북 수프":{"price":267,"base":251},"고급 흐름의 비약":{"price":294,"base":277},"희귀 파도의 비약":{"price":214,"base":203},"희귀 양배추전골":{"price":320,"base":304},"희귀 담금질의 비약":{"price":187,"base":179},"고급 오이 샐러드":{"price":262,"base":251},"레몬 세비체":{"price":250,"base":241},"고급 나이테의 비약":{"price":155,"base":150},"고급 결실의 비약":{"price":160,"base":155},"고급 청새치 스테이크":{"price":270,"base":262},"희귀 볼칸의 비약":{"price":208,"base":202},"고급 피라니아 튀김":{"price":268,"base":262},"희귀 토마토 파스타":{"price":296,"base":291},"고급 화덕의 비약":{"price":74,"base":73},"청새치 스테이크":{"price":243,"base":241},"희귀 오이 샐러드":{"price":293,"base":291},"희귀 제련의 비약":{"price":214,"base":213},"이슬의 비약":{"price":22,"base":22},"희귀 산들바람의 비약":{"price":49,"base":49},"고급 호박죽":{"price":15,"base":15},"희귀 호박죽":{"price":18,"base":18},"송어 버터구이":{"price":67,"base":67},"고급 송어 버터구이":{"price":114,"base":114},"무조림":{"price":67,"base":67},"고급 무조림":{"price":114,"base":114},"우렁 쌈밥":{"price":56,"base":56},"호박전":{"price":231,"base":231},"희귀 옥수수전":{"price":290,"base":291},"고급 미식의 비약":{"price":146,"base":147},"토트의 비약":{"price":122,"base":123},"희귀 고구마 조림":{"price":301,"base":304},"희귀 고추튀김":{"price":288,"base":291},"희귀 화덕의 비약":{"price":83,"base":84},"희귀 나이테의 비약":{"price":174,"base":177},"고급 숲의 비약":{"price":107,"base":109},"희귀 쑤기미 매운탕":{"price":298,"base":304},"희귀 바다거북 수프":{"price":285,"base":291},"흐름의 비약":{"price":247,"base":254},"희귀 레몬 세비체":{"price":295,"base":304},"고급 파도의 비약":{"price":170,"base":176},"희귀 청새치 스테이크":{"price":292,"base":304},"피라니아 튀김":{"price":231,"base":241},"고급 고구마 조림":{"price":250,"base":262},"파도의 비약":{"price":155,"base":163},"희귀 호박전":{"price":275,"base":291},"희귀 레몬구이":{"price":287,"base":304},"고추튀김":{"price":217,"base":231},"고급 호박전":{"price":234,"base":251},"희귀 물결의 비약":{"price":155,"base":167},"바다거북 수프":{"price":212,"base":231},"고급 비트 샐러드":{"price":230,"base":251},"희귀 토트의 비약":{"price":146,"base":160},"고급 애호박볶음":{"price":239,"base":262},"볼칸의 비약":{"price":143,"base":157},"희귀 풍요의 비약":{"price":80,"base":88},"고급 우렁 쌈밥":{"price":92,"base":102},"희귀 양배추찜":{"price":273,"base":304},"산들바람의 비약":{"price":34,"base":38},"고급 풍요의 비약":{"price":68,"base":76},"희귀 해마 맑은국":{"price":271,"base":304},"고급 해마 맑은국":{"price":233,"base":262},"양배추찜":{"price":214,"base":241},"물결의 비약":{"price":117,"base":132},"고급 쑤기미 매운탕":{"price":229,"base":262},"고구마 조림":{"price":210,"base":241},"풍요의 비약":{"price":60,"base":69},"레몬구이":{"price":209,"base":241},"키위 소스 구이":{"price":208,"base":241},"오이 샐러드":{"price":199,"base":231},"제련의 비약":{"price":143,"base":166},"고급 산들바람의 비약":{"price":36,"base":42},"감자 수프":{"price":12,"base":14},"호박죽":{"price":12,"base":14},"희귀 오이냉국":{"price":260,"base":304},"희귀 키위 소스 구이":{"price":260,"base":304},"희귀 키위 카르파초":{"price":248,"base":291},"희귀 흐름의 비약":{"price":276,"base":325},"옥수수전":{"price":194,"base":231},"고급 토마토 파스타":{"price":210,"base":251},"고급 고추튀김":{"price":209,"base":251},"희귀 피라니아 튀김":{"price":252,"base":304},"양배추전골":{"price":198,"base":241},"해마 맑은국":{"price":197,"base":241},"고급 키위 카르파초":{"price":205,"base":251},"쑤기미 매운탕":{"price":196,"base":241},"고급 이슬의 비약":{"price":19,"base":24}}},"market":{"updatedAt":"2026-12-29T11:30:00.000Z","items":{"희귀 레몬":{"avg":16,"min":5,"max":17,"volume":149991,"low":16},"희귀 양파":{"avg":16,"min":15,"max":18,"volume":137289,"low":16},"희귀 옥수수":{"avg":16,"min":15,"max":17,"volume":116740,"low":16},"희귀 무":{"avg":16,"min":15,"max":17,"volume":107154,"low":16},"희귀 상추":{"avg":16,"min":15,"max":18,"volume":101096,"low":16},"순수한 구리":{"avg":34,"min":20,"max":45,"volume":117865,"low":34},"희귀 벚나무 심재":{"avg":27,"min":18,"max":37,"volume":101055,"low":27},"희귀 짙은 참나무 심재":{"avg":18,"min":10,"max":25,"volume":76081,"low":18},"희귀 고구마":{"avg":16,"min":15,"max":17,"volume":77560,"low":16},"금 블록":{"avg":43,"min":30,"max":55,"volume":64247,"low":43},"희귀 오이":{"avg":16,"min":15,"max":17,"volume":70762,"low":16},"희귀 양배추":{"avg":16,"min":15,"max":17,"volume":74483,"low":16},"희귀 정글나무 심재":{"avg":30,"min":20,"max":35,"volume":66532,"low":30},"희귀 고추":{"avg":16,"min":14,"max":18,"volume":69528,"low":16},"마법이 부여된 책":{"avg":3500,"min":1600,"max":3999,"volume":681,"low":1700},"희귀 이슬의 비약":{"avg":35,"min":25,"max":40,"volume":38513,"low":35},"레몬에이드":{"avg":49,"min":30,"max":58,"volume":21998,"low":49},"희귀 깃대돔":{"avg":33,"min":20,"max":49,"volume":42595,"low":33},"희귀 배스":{"avg":35,"min":31,"max":36,"volume":45436,"low":35},"희귀 애호박":{"avg":16,"min":15,"max":16,"volume":45910,"low":16},"희귀 해마":{"avg":34,"min":20,"max":37,"volume":40511,"low":34},"순수한 석탄":{"avg":60,"min":50,"max":75,"volume":44565,"low":60},"네더라이트 주괴":{"avg":6900,"min":5500,"max":7900,"volume":1449,"low":6900},"희귀 토마토":{"avg":16,"min":15,"max":17,"volume":47465,"low":16},"보호의 돌":{"avg":60000,"min":50000,"max":75000,"volume":899,"low":60000},"희귀 키위":{"avg":16,"min":14,"max":17,"volume":41887,"low":16},"순수한 레드스톤":{"avg":50,"min":40,"max":67,"volume":42504,"low":50},"희귀 개복치":{"avg":33,"min":31,"max":49,"volume":36648,"low":33},"희귀 자작나무 심재":{"avg":23,"min":20,"max":30,"volume":35233,"low":23},"희귀 연어":{"avg":34,"min":31,"max":36,"volume":39126,"low":34},"순수한 청금석":{"avg":70,"min":60,"max":89,"volume":33990,"low":70},"고급 레몬에이드":{"avg":177,"min":120,"max":200,"volume":12598,"low":177},"희귀 해삼":{"avg":34,"min":32,"max":36,"volume":35734,"low":34},"희귀 강꼬치고기":{"avg":33,"min":20,"max":36,"volume":34571,"low":33},"희귀 쏠배감펭":{"avg":34,"min":30,"max":36,"volume":33682,"low":34},"희귀 쑤기미":{"avg":34,"min":30,"max":36,"volume":33532,"low":34},"희귀 피라니아":{"avg":34,"min":30,"max":37,"volume":29902,"low":34},"희귀 날치":{"avg":33,"min":31,"max":37,"volume":31891,"low":33},"세룰듐 주괴":{"avg":7000,"min":6000,"max":8900,"volume":1548,"low":7000},"희귀 비단잉어":{"avg":34,"min":31,"max":36,"volume":31271,"low":34},"네더 석영":{"avg":10,"min":9,"max":12,"volume":16374,"low":10},"희귀 철갑상어":{"avg":34,"min":33,"max":36,"volume":29525,"low":34},"희귀 풍요의 비약":{"avg":122,"min":120,"max":200,"volume":9058,"low":110},"희귀 왕게":{"avg":33,"min":32,"max":36,"volume":28811,"low":33},"희귀 복어":{"avg":33,"min":31,"max":35,"volume":27351,"low":33},"희귀 오징어":{"avg":33,"min":31,"max":35,"volume":23901,"low":33},"희귀 바다거북":{"avg":33,"min":32,"max":36,"volume":26773,"low":33},"비리듐 주괴":{"avg":990,"min":900,"max":1190,"volume":1838,"low":990},"희귀 실러캔스":{"avg":33,"min":30,"max":36,"volume":25103,"low":33},"희귀 청새치":{"avg":33,"min":31,"max":36,"volume":24760,"low":33},"희귀 가문비나무 심재":{"avg":16,"min":14,"max":25,"volume":22292,"low":16},"희귀 물결의 비약":{"avg":240,"min":200,"max":300,"volume":6344,"low":240},"선물상자 24":{"avg":325,"min":300,"max":450,"volume":3404,"low":330},"순수한 다이아몬드":{"avg":100,"min":80,"max":110,"volume":18865,"low":100},"희귀 참나무 심재":{"avg":17,"min":14,"max":25,"volume":16747,"low":17},"희귀 레몬에이드":{"avg":370,"min":300,"max":420,"volume":4542,"low":370},"희귀 거북복":{"avg":33,"min":31,"max":35,"volume":23000,"low":33},"희귀 결실의 비약":{"avg":280,"min":230,"max":345,"volume":7082,"low":280},"희귀 파도의 비약":{"avg":300,"min":250,"max":410,"volume":4391,"low":280},"미식의 조각":{"avg":245,"min":200,"max":290,"volume":3103,"low":245},"희귀 창백한 참나무 심재":{"avg":20,"min":17,"max":22,"volume":18403,"low":20},"희귀 볼칸의 비약":{"avg":206,"min":150,"max":290,"volume":3000,"low":190},"셜커 껍데기":{"avg":3900,"min":3000,"max":4500,"volume":1316,"low":3900},"석영 블록":{"avg":18,"min":13,"max":23,"volume":22287,"low":18},"대지의 조각":{"avg":400,"min":330,"max":550,"volume":3787,"low":400},"희귀 담금질의 비약":{"avg":215,"min":160,"max":270,"volume":1933,"low":190},"에메랄드":{"avg":380,"min":285,"max":480,"volume":4638,"low":380},"용암의 조각":{"avg":250,"min":200,"max":333,"volume":3501,"low":250},"철 블록":{"avg":13,"min":8,"max":16,"volume":8800,"low":13},"희귀 고등어":{"avg":33,"min":30,"max":36,"volume":8274,"low":33},"루미나이트 주괴":{"avg":11500,"min":9800,"max":13500,"volume":233,"low":11500},"이슬의 비약":{"avg":19,"min":5,"max":20,"volume":3984,"low":19},"바다의 조각":{"avg":400,"min":320,"max":500,"volume":2663,"low":400},"희귀 우렁이":{"avg":33,"min":30,"max":36,"volume":7497,"low":33},"원소의 조각":{"avg":308,"min":250,"max":400,"volume":3609,"low":308},"고급 이슬의 비약":{"avg":25,"min":10,"max":30,"volume":5626,"low":25},"희귀 제련의 비약":{"avg":418,"min":400,"max":560,"volume":2266,"low":300},"풀의 조각":{"avg":390,"min":299,"max":450,"volume":2690,"low":390},"희귀 화덕의 비약":{"avg":150,"min":150,"max":220,"volume":3535,"low":120},"루미나이트 부스러기":{"avg":1500,"min":1450,"max":1997,"volume":491,"low":1500},"가이아의 영혼석":{"avg":16000,"min":12000,"max":20000,"volume":281,"low":16000},"네뷸라이트 주괴":{"avg":790,"min":600,"max":890,"volume":1774,"low":790},"희귀 산들바람의 비약":{"avg":50,"min":40,"max":65,"volume":1959,"low":50},"희귀 미식의 비약":{"avg":270,"min":240,"max":320,"volume":3452,"low":265},"희귀 숲의 비약":{"avg":150,"min":130,"max":200,"volume":2262,"low":150},"대장장이 형판":{"avg":950,"min":900,"max":1000,"volume":141,"low":950},"희귀 송어":{"avg":34,"min":30,"max":40,"volume":4135,"low":34},"볼칸의 영혼석":{"avg":14740,"min":13000,"max":20000,"volume":239,"low":14740},"구리 블록":{"avg":15,"min":14,"max":17,"volume":5585,"low":15},"다이아몬드":{"avg":75,"min":60,"max":89,"volume":2305,"low":75},"희귀 나이테의 비약":{"avg":200,"min":170,"max":230,"volume":1865,"low":180},"짙은 참나무 원목":{"avg":5,"min":1,"max":10,"volume":4716,"low":5},"타오르는 깃털":{"avg":17500,"min":15000,"max":20550,"volume":111,"low":17500},"산들바람의 비약":{"avg":22,"min":20,"max":30,"volume":1199,"low":22},"희귀 치장 쿠폰":{"avg":9000,"min":8000,"max":10000,"volume":84,"low":9000},"가죽":{"avg":25,"min":20,"max":30,"volume":3385,"low":25},"겉날개":{"avg":25000,"min":22000,"max":30000,"volume":76,"low":25000},"데메테르의 영혼석":{"avg":19000,"min":16000,"max":23000,"volume":138,"low":19000},"희귀 활력의 비약":{"avg":220,"min":210,"max":230,"volume":1094,"low":220},"고급 풍요의 비약":{"avg":101,"min":85,"max":120,"volume":627,"low":101},"낚싯대":{"avg":2000,"min":2000,"max":2500,"volume":66,"low":2000},"다이아몬드 레깅스":{"avg":19500,"min":18000,"max":25000,"volume":62,"low":19750},"밀 씨앗":{"avg":1,"min":1,"max":3,"volume":5472,"low":1},"트리톤의 영혼석":{"avg":13500,"min":12000,"max":15000,"volume":137,"low":13500},"풍요의 비약":{"avg":95,"min":80,"max":100,"volume":633,"low":95},"고급 산들바람의 비약":{"avg":28,"min":19,"max":30,"volume":840,"low":28},"달걀":{"avg":94,"min":88,"max":100,"volume":307,"low":94},"고다마의 영혼석":{"avg":11500,"min":11500,"max":15001,"volume":125,"low":11500},"토트의 영혼석":{"avg":10000,"min":10000,"max":13500,"volume":108,"low":10000},"고급 볼칸의 비약":{"avg":200,"min":160,"max":270,"volume":276,"low":200},"희귀 토트의 비약":{"avg":140,"min":130,"max":156,"volume":483,"low":140},"다이아몬드 괭이":{"avg":13250,"min":12000,"max":20000,"volume":44,"low":13250},"볼칸의 비약":{"avg":160,"min":140,"max":200,"volume":335,"low":160},"희귀 흐름의 비약":{"avg":340,"min":320,"max":400,"volume":992,"low":340},"황금 스프링클러":{"avg":4500,"min":4000,"max":6000,"volume":147,"low":4500},"흑요석":{"avg":50,"min":50,"max":50,"volume":1757,"low":50},"다이아몬드 곡괭이":{"avg":4000,"min":3500,"max":5500,"volume":36,"low":4000},"비행 쿠폰":{"avg":2000,"min":1800,"max":2000,"volume":50,"low":1999},"화약":{"avg":83,"min":70,"max":95,"volume":1797,"low":83},"영웅 치장 쿠폰":{"avg":25000,"min":20000,"max":30000,"volume":30,"low":25000},"레드스톤 블록":{"avg":15,"min":10,"max":22,"volume":915,"low":15},"영웅 도구 스킨 쿠폰":{"avg":30000,"min":25000,"max":40000,"volume":28,"low":30000},"일반 도구 스킨 쿠폰":{"avg":6000,"min":6000,"max":7000,"volume":28,"low":6000},"가스트 눈물":{"avg":2312,"min":2000,"max":2500,"volume":135,"low":2312},"신호기":{"avg":80000,"min":60000,"max":90000,"volume":27,"low":80000},"고급 화덕의 비약":{"avg":102,"min":90,"max":120,"volume":145,"low":102},"고급 가구 스킨 쿠폰":{"avg":5500,"min":2000,"max":5500,"volume":24,"low":5500},"화덕의 비약":{"avg":100,"min":80,"max":105,"volume":175,"low":100},"고급 활력의 비약":{"avg":205,"min":190,"max":220,"volume":478,"low":205},"강철 스프링클러":{"avg":1444,"min":1400,"max":1700,"volume":83,"low":1444},"청금석 블록":{"avg":50,"min":40,"max":50,"volume":314,"low":50},"연금된 구리":{"avg":6,"min":6,"max":9,"volume":647,"low":6},"고급 제련의 비약":{"avg":230,"min":190,"max":250,"volume":139,"low":230},"일반 치장 쿠폰":{"avg":4600,"min":4500,"max":6000,"volume":18,"low":4600},"희귀 도구 스킨 쿠폰":{"avg":10000,"min":9500,"max":10000,"volume":18,"low":10000},"강철 물뿌리개":{"avg":3500,"min":3000,"max":4000,"volume":15,"low":3500},"활":{"avg":1500,"min":1500,"max":2000,"volume":13,"low":1500},"고급 치장 쿠폰":{"avg":26000,"min":25000,"max":30000,"volume":12,"low":26000},"다이아몬드 흉갑":{"avg":50000,"min":45000,"max":50000,"volume":11,"low":50000}}}}</script>
+<script type="module">
+
+
+
+
+const brew = (kind, name, level, seconds, ...mats) => ({ job: '연금술사', kind, name, level, seconds, mats: [['물병', 1], ...mats] });
+const cook = (kind, name, level, seconds, ...mats) => ({ job: '요리사', kind, name, level, seconds, mats });
+const dish = (name, level, fishA, fishB, plain, plainCount, cropA, cropB) => cook('chance', name, level, 86,
+  ['희귀 ' + fishA, 1], ['희귀 ' + fishB, 1], [plain, plainCount], ['희귀 ' + cropA, 4], ['희귀 ' + cropB, 4]);
+
+const RECIPES = [
+  brew('chance', '이슬의 비약', 0, 71, ['수박 조각', 12]),
+  brew('chance', '산들바람의 비약', 0, 71, ['설탕', 12]),
+  brew('chance', '활력의 비약', 1, 140, ['희귀 참나무 심재', 1], ['순수한 다이아몬드', 3], ['꿀이 든 병', 1]),
+  brew('chance', '풍요의 비약', 1, 140, ['희귀 자작나무 심재', 1], ['순수한 구리', 4], ['수박 조각', 8]),
+  brew('pure', '물결의 비약', 1, 140, ['희귀 가문비나무 심재', 1], ['순수한 청금석', 2], ['말린 켈프', 8]),
+  brew('pure', '숲의 비약', 1, 140, ['희귀 참나무 심재', 1], ['순수한 레드스톤', 2], ['뼛가루', 8]),
+  brew('chance', '화덕의 비약', 1, 140, ['희귀 자작나무 심재', 1], ['순수한 석탄', 2], ['설탕', 8]),
+  brew('pure', '흐름의 비약', 10, 140, ['희귀 정글나무 심재', 5], ['순수한 다이아몬드', 2], ['발광 열매', 8]),
+  brew('pure', '파도의 비약', 10, 140, ['희귀 정글나무 심재', 5], ['순수한 청금석', 1], ['말린 켈프', 16]),
+  brew('pure', '나이테의 비약', 10, 140, ['희귀 짙은 참나무 심재', 5], ['순수한 구리', 3], ['뼛가루', 6]),
+  brew('chance', '볼칸의 비약', 10, 140, ['희귀 짙은 참나무 심재', 5], ['순수한 레드스톤', 2], ['발광 열매', 4]),
+  brew('pure', '담금질의 비약', 10, 140, ['희귀 짙은 참나무 심재', 5], ['순수한 석탄', 1], ['코코아 콩', 12]),
+  brew('pure', '미식의 비약', 10, 140, ['희귀 정글나무 심재', 5], ['순수한 석탄', 1], ['코코아 콩', 8]),
+  brew('pure', '결실의 비약', 20, 140, ['희귀 벚나무 심재', 5], ['순수한 구리', 3], ['뼛가루', 2]),
+  brew('chance', '제련의 비약', 20, 140, ['희귀 벚나무 심재', 5], ['순수한 레드스톤', 2], ['발광 열매', 6]),
+  brew('pure', '토트의 비약', 20, 140, ['희귀 창백한 참나무 심재', 5], ['순수한 석탄', 1], ['꿀이 든 병', 1]),
+  cook('chance', '감자 수프', 1, 30, ['감자', 8], ['당근', 4]),
+  cook('chance', '호박죽', 1, 30, ['호박', 2], ['밀', 4], ['사탕수수', 2]),
+  cook('fish', '송어 버터구이', 1, 86, ['희귀 송어', 1], ['감자', 16], ['희귀 양파', 1], ['희귀 상추', 1]),
+  cook('fish', '무조림', 1, 86, ['희귀 고등어', 1], ['당근', 16], ['희귀 무', 1], ['희귀 양파', 1]),
+  cook('fish', '우렁 쌈밥', 1, 86, ['희귀 우렁이', 1], ['밀', 8], ['희귀 상추', 1], ['희귀 양파', 1]),
+  dish('옥수수전', 10, '강꼬치고기', '피라니아', '밀', 8, '옥수수', '상추'),
+  dish('피라니아 튀김', 10, '피라니아', '해마', '감자', 16, '옥수수', '무'),
+  dish('비트 샐러드', 10, '깃대돔', '강꼬치고기', '비트', 8, '상추', '옥수수'),
+  dish('해마 맑은국', 10, '해마', '깃대돔', '당근', 16, '무', '양파'),
+  dish('애호박볶음', 10, '오징어', '거북복', '당근', 16, '애호박', '옥수수'),
+  dish('오이냉국', 10, '날치', '개복치', '사탕수수', 8, '오이', '상추'),
+  dish('양배추찜', 10, '거북복', '날치', '감자', 16, '양배추', '무'),
+  dish('레몬구이', 10, '개복치', '오징어', '감자', 16, '레몬', '양파'),
+  dish('호박전', 10, '배스', '연어', '호박', 4, '애호박', '옥수수'),
+  dish('오이 샐러드', 10, '연어', '비단잉어', '비트', 8, '오이', '양파'),
+  dish('양배추전골', 10, '비단잉어', '쏠배감펭', '당근', 16, '양배추', '양파'),
+  dish('레몬 세비체', 10, '쏠배감펭', '배스', '달콤한 열매', 8, '레몬', '상추'),
+  cook('chance', '레몬에이드', 10, 70, ['사탕수수', 8], ['희귀 레몬', 4]),
+  dish('쑤기미 매운탕', 20, '쑤기미', '왕게', '감자', 16, '고추', '무'),
+  dish('토마토 파스타', 20, '왕게', '철갑상어', '밀', 8, '토마토', '양파'),
+  dish('고구마 조림', 20, '해삼', '쑤기미', '당근', 16, '고구마', '양배추'),
+  dish('키위 소스 구이', 20, '철갑상어', '해삼', '달콤한 열매', 8, '키위', '레몬'),
+  dish('청새치 스테이크', 20, '청새치', '실러캔스', '감자', 16, '토마토', '오이'),
+  dish('고추튀김', 20, '복어', '청새치', '밀', 8, '고추', '옥수수'),
+  dish('키위 카르파초', 20, '실러캔스', '바다거북', '비트', 8, '키위', '양파'),
+  dish('바다거북 수프', 20, '바다거북', '복어', '호박', 4, '고구마', '고추'),
+];
+
+const step = (table, level) => {
+  for (let i = 1; i < table.length; i++) {
+    const [a, x] = table[i - 1], [b, y] = table[i];
+    if (level <= b) return x + (level - a) * (y - x) / (b - a);
+  }
+  return table.at(-1)[1];
+};
+const JOB = {
+  연금술사: {
+    time: [[0, 0], [1, 33.57], [9, 33.57], [10, 57.5], [20, 69.5], [30, 72.15], [40, 74.8], [50, 75.65], [60, 76.5]],
+    saved: [[0, 0], [10, .5], [20, 1.5], [30, 3], [40, 6], [50, 11], [53, 13]],
+    up: [[0, 0], [10, 2.5], [20, 6.25], [30, 13.75], [40, 13.75], [50, 17.5], [60, 23.5]],
+    extra: [0, 2.6, 3.9, 5, 5.9, 6.7, 7.7, 8.7, 9.7, 10.6, 11.6, 12.6, 13.6, 14.6, 15.6, 16.6, 17.5, 18.5, 19.5, 20.5, 28.5],
+    refine: [0, .03, .1, .22, .4, .62, .9, 1.22, 1.6, 2.03, 2.5, 3.03, 3.6, 4.23, 4.9, 5.62, 6.4, 7.22, 8.1, 9.03, 10],
+
+    stone: [0, 0, 0, 0, 0, .293, .323, .352, .381, .411, .44, .469, .499, .528, .557, .587, .616, .645, .675, .704, 1],
+    base: [.60, .25, .15], burnt: 0, tables: [1, 2, 3, 4, 8],
+
+    stage: .0923, codex: { 물결의: 1, 결실의: 1, 파도의: 1, 풍요의: 1 }, codexSaved: { 볼칸의: 1, 숲의: 1, 토트의: 1, 나이테의: 1, 화덕의: 1 },
+  },
+  요리사: {
+    time: [[0, 0], [9, .9], [10, 39], [20, 40.5], [30, 41.25], [40, 42], [50, 45], [60, 48]],
+    saved: [[0, 0], [9, 3.4], [10, 4.2], [20, 5], [30, 6], [40, 6], [50, 11], [60, 13]],
+    up: [[0, 0], [10, 2.5], [20, 6.25], [30, 13.75], [40, 15.75], [50, 28.15], [60, 34.35]],
+    extra: [0, 5.5, 6.7, 7.6, 8.3, 8.8, 9.4, 10, 10.7, 11.3, 11.9, 12.5, 13.2, 13.8, 14.4, 15, 15.6, 16.3, 16.9, 17.5, 24.3],
+    base: [.60, .25, .05], burnt: .10, tables: [1, 2, 3, 4, 7], stage: 0,
+  },
+};
+const GRADES = ['', '고급 ', '희귀 '];
+
+const CODEX = [JOB.연금술사.codex, JOB.연금술사.codexSaved].flatMap(o => Object.keys(o).map(name => name + ' 비약'));
+const FISH = new Set(RECIPES.flatMap(r => r.job !== '요리사' ? [] : r.kind === 'fish' ? [r.mats[0][0]] : r.mats.length === 5 ? [r.mats[0][0], r.mats[1][0]] : []));
+const tier = level => level >= 30 ? 4 : level >= 20 ? 3 : level >= 10 ? 2 : level >= 5 ? 1 : 0;
+const SHARE = .05;
+const SAFETY = .05;
+const FREE_LIMIT = 5000;
+const THOTH = .455, THOTH_MINUTES = 10, FEE = .97, BURNT_PRICE = 2;
+
+const TRADE = { 감자: 192, 당근: 192, 밀: 192, 비트: 192, 사탕수수: 192, 설탕: 192, '수박 조각': 192, '달콤한 열매': 144, '말린 켈프': 144, 뼛가루: 144, '코코아 콩': 96, '발광 열매': 96, 호박: 48, '꿀이 든 병': 16 };
+const SHARDS = ['대지의 조각', '바다의 조각', '용암의 조각', '미식의 조각', '풀의 조각', '원소의 조각'];
+
+function bench(job, level) {
+  const t = tier(level);
+  return { tables: JOB[job].tables[t], slots: [2, 3, 3, 4, 5][t], per: [1, 1, 3, 4, 6][t] };
+}
+
+function seconds(recipe, me, thirst) {
+  const j = JOB[recipe.job];
+  let cut = step(j.time, me.level) + (thirst ? 4.5 : 0);
+  for (const name of Object.keys(j.codex ?? {})) cut += [0, .83, 1.66, 2.5][me.codex?.[name + ' 비약'] ?? 0];
+  return Math.ceil(recipe.seconds * (1 - cut / 100) * (1 - .05 * prepared(recipe)) - 1e-9);
+}
+
+function prepared(recipe) {
+  const rare = recipe.mats.map(m => m[0]).filter(n => n.startsWith('희귀 ') || n.startsWith('순수한 '));
+  if (recipe.job === '연금술사') return Math.min(2, rare.length);
+  return Math.min(3, (rare.some(n => FISH.has(n)) ? 1 : 0) + rare.filter(n => !FISH.has(n)).length);
+}
+
+function shares(recipe, me, thoth) {
+  const j = JOB[recipe.job], kinds = prepared(recipe);
+  const burnt = j.burnt * (1 - .1 * kinds);
+  if (recipe.kind === 'pure') return [0, 0, 1, 0];
+  if (recipe.kind === 'fish') return [0, 1 - burnt, 0, burnt];
+  let [a, b, c] = j.base;
+  const up = Math.min(90, step(j.up, me.level) + (j.refine?.[me.tool] ?? 0)) / 100;
+  [a, b, c] = [a - a * up, b + a * up - b * up, c + b * up];
+  const stage = me.level >= 30 ? j.stage : 0;
+  a -= stage; c += stage;
+
+  const extra = kinds * .05 + THOTH * thoth, rest = 1 - burnt, spared = rest / (1 - j.burnt);
+  [a, b, c] = [a * spared, b * spared, c * spared];
+  c = Math.min(rest, c + extra);
+  const keep = (rest - c) / (a + b);
+  [a, b] = [a * keep, b * keep];
+
+  const lift = (j.stone?.[me.tool] ?? 0) * (me.stone ?? 0);
+  return [a - a * lift, b + (a - b) * lift, c + b * lift, burnt];
+}
+
+function book(data, over = {}, trade = false) {
+  const shop = data.shop?.items ?? {}, market = data.market?.items ?? {};
+
+  const shard = SHARDS.filter(name => market[name]?.avg).map(name => ({ name, price: market[name].avg })).sort((a, b) => a.price - b.price)[0];
+
+  const find = name => {
+    const swap = name in TRADE && { unit: (shard?.price ?? (market.감자?.avg ?? 2) * 192) / TRADE[name], from: shard ? `${shard.name} 한 개에 ${TRADE[name]}개` : '어림값', shard: shard && { ...shard, per: TRADE[name] } };
+    if (over[name] != null) return { unit: over[name], from: '직접 고침' };
+    if (trade && swap) return swap;
+    if (data.typed?.[name] != null) return { unit: data.typed[name], from: '모드에 적은 값' };
+    if (data.bought?.[name]) return { unit: data.bought[name].unit, from: '최근 산 값' };
+    if (data.shared && swap) return { unit: 0, from: '직접 구함' };
+    return swap || (name === '물병' ? { unit: 5, from: '어림값' } : market[name] ? { unit: market[name].avg, from: '거래소 평균' } : { unit: null, from: '값 없음' });
+  };
+  return {
+    shop: name => shop[name]?.price ?? 0,
+    shopBase: name => shop[name]?.base ?? 0,
+
+
+    player: name => {
+      const m = market[name], mine = data.mine?.[name]?.net;
+      return mine ? Math.min(mine, m ? m.avg * FEE : mine) : m ? (m.low ?? m.avg) * FEE : 0;
+    },
+
+    playerCap: name => Math.max(0, Math.max(SHARE * (market[name]?.volume ?? 0), data.mine?.[name]?.best ?? 0) - (data.mine?.[name]?.last24 ?? 0)),
+    find,
+
+
+
+    supply: (name, me) => {
+      const { unit, shard } = find(name);
+      if (unit === 0 || shard) return mainstay(me).some(m => m[0] === name) ? Infinity
+        : Math.max(FREE_LIMIT, bestDayUse(me, name), shard ? Math.floor(SHARE * market[shard.name].volume) * shard.per : Object.keys(me.days ?? {}).length ? 0 : Infinity);
+      return market[name] && /^(희귀|순수한) /.test(name) ? Math.max(Math.round(SHARE * market[name].volume), data.bought?.[name]?.qty ?? 0) : Infinity;
+    },
+  };
+}
+
+const bestDayUse = (me, material) => Math.max(0, ...Object.values(me.days ?? {}).map(day => used(name => day[name], material)));
+const mainstay = me => {
+  const total = {};
+  for (const day of Object.values(me.days ?? {})) for (const [name, n] of Object.entries(day)) total[name] = (total[name] ?? 0) + n;
+  return RECIPES.find(r => r.name === Object.keys(total).sort((a, b) => total[b] - total[a])[0])?.mats ?? [];
+};
+const used = (made, material) => RECIPES.reduce((sum, r) => sum + (made(r.name) ?? 0) * (r.mats.find(m => m[0] === material)?.[1] ?? 0), 0);
+
+const since = (list = [], from = 0) => list.reduce((sum, [at, n]) => at >= from ? sum + n : sum, 0);
+const DEADLINE = 12 * 36e5;
+
+function holding(data, typed = {}) {
+  const have = {};
+  for (const goods of [...(data.boxes ?? []).map(box => box.goods), ...(data.bags ?? [])]) for (const [name, n] of Object.entries(goods)) have[name] = (have[name] ?? 0) + n;
+  const seen = { ...have };
+  for (const [name, t] of Object.entries(typed)) if (t.was === (seen[name] ?? 0)) have[name] = t.count;
+  return { have, seen };
+}
+
+function usualHours(job, me, thirst = true) {
+  const days = Object.values(me.days ?? {}).slice(-2), { tables } = bench(job, me.level);
+  const total = days.reduce((sum, day) => sum + RECIPES.filter(r => r.job === job)
+    .reduce((s, r) => s + (day[r.name] ?? 0) * seconds(r, me, thirst), 0), 0);
+  return total / 3600 / tables / Math.max(1, days.length);
+}
+
+function evaluate(job, data, opt) {
+  const me = data.jobs[job], price = book(data, opt.over, opt.trade);
+  const { tables, slots, per } = bench(job, me.level), lot = slots * per, j = JOB[job];
+  const bonus = (j.extra[me.tool] ?? 0) / 100;
+  let saved = step(j.saved, me.level) / 100;
+  for (const name of Object.keys(j.codexSaved ?? {})) saved += .005 * (me.codex?.[name + ' 비약'] ?? 0);
+  const thothPrice = price.player('희귀 토트의 비약') / FEE;
+
+  const recipes = RECIPES.filter(r => r.job === job && r.level <= me.level).map(r => {
+    const secs = seconds(r, me, opt.thirst), minutes = secs * lot / 60;
+    const mats = r.mats.map(([name, count]) => ({ name, count, ...price.find(name) })).map(m => ({ ...m, limit: opt.limits?.[m.name] ?? price.supply(m.name, me),
+      used: m.unit === 0 || m.shard ? used(made => since(me.recent?.[made]), m.name) : 0 }));
+    const missing = mats.filter(m => m.unit == null).map(m => m.name);
+    const cost = mats.reduce((s, m) => s + (m.unit ?? 0) * m.count, 0) * (1 - saved);
+    const variant = thoth => {
+      const share = shares(r, me, thoth);
+      const out = GRADES.map((g, i) => ({ name: g + r.name, share: share[i], each: share[i] * (1 + bonus),
+        shop: price.shop(g + r.name), player: price.player(g + r.name), cap: opt.shopOnly ? 0 : price.playerCap(g + r.name) })).filter(o => o.each > 0);
+
+      const drink = thothPrice / THOTH_MINUTES * minutes / tables * thoth;
+      return { thoth, out, drink, burnt: share[3] };
+    };
+    return { ...r, secs, minutes, mats, missing, cost, off: !!opt.off?.has(r.name), ...variant(r.kind === 'chance' ? me.thoth ?? 0 : 0) };
+  });
+
+  const value = (r, left, crafts = lot) => {
+    let net = r.burnt * BURNT_PRICE * crafts - r.cost * crafts - r.drink * crafts / lot, players = 0;
+    const sold = [];
+    for (const o of r.out) {
+      const made = o.each * crafts, toPlayer = o.player > o.shop ? Math.min(made, Math.max(0, left[o.name] ?? o.cap)) : 0;
+      net += toPlayer * o.player + (made - toPlayer) * o.shop;
+      players += toPlayer; sold.push([o.name, toPlayer]);
+    }
+    return { net, players, sold };
+  };
+
+  const left = {}, stock = {};
+  for (const r of recipes) {
+
+    const typed = opt.stock?.[r.name], from = typed?.at > data.now - DEADLINE ? typed.at : 0;
+    stock[r.name] = Math.round(Math.max(0, (from && typed.count) + since(me.recent?.[r.name], from) * (1 + bonus) - since(data.recentSold?.[r.name], from)));
+    for (const o of r.out) o.room = left[o.name] = Math.max(0, o.cap - stock[r.name] * o.share);
+  }
+
+  for (const r of recipes) Object.assign(r, { rate: value(r, left, lot * tables).net / Math.max(r.minutes, opt.interval) * 60, stock: stock[r.name],
+    ...r.mats.map(m => ({ scarce: m.name, can: Math.max(0, m.limit - m.used) / m.count / (1 - saved) })).reduce((a, b) => b.can < a.can ? b : a) });
+  const usable = recipes.filter(r => !r.missing.length);
+
+  const safe = (r, net, crafts) => net > r.cost * crafts * SAFETY;
+  const ranks = usable.filter(r => !r.off && r.can >= lot * tables && safe(r, value(r, left, lot * tables).net, lot * tables)).sort((a, b) => b.rate - a.rate), top = ranks[0];
+
+  const fill = skip => {
+    const supply = {}, room = { ...left }, rows = new Map(), lots = [];
+    for (const r of usable) for (const m of r.mats) supply[m.name] = Math.max(0, m.limit - m.used);
+    let time = tables * opt.hours * 60, rate = 0;
+    while (time > 0 && lots.length < 5000) {
+      let pick = null;
+      for (const r of usable) {
+        if (r.off || skip.has(r.name) || r.mats.some(m => m.count * lot * (1 - saved) > supply[m.name])) continue;
+        const v = value(r, room), slot = Math.max(r.minutes, opt.interval), rate = v.net / slot;
+        if (safe(r, v.net, lot) && (!pick || rate > pick.rate)) pick = { r, v, slot, rate };
+      }
+      if (!pick) break;
+      const { r, v, slot } = pick;
+      time -= slot; rate = pick.rate;
+      for (const m of r.mats) supply[m.name] -= m.count * lot * (1 - saved);
+      for (const [name, n] of v.sold) room[name] = (room[name] ?? 0) - n;
+      const row = rows.get(r.name) ?? { recipe: r, lots: 0, net: 0, players: 0, minutes: 0 };
+      row.lots++; row.net += v.net; row.players += v.players; row.minutes += slot;
+      rows.set(r.name, row);
+      lots.push({ recipe: r, net: v.net, players: v.players, slot });
+    }
+    const list = [...rows.values()];
+    return { rows: list, lots, rate, net: list.reduce((t, r) => t + r.net, 0) };
+  };
+
+  let plan = fill(new Set());
+  const most = plan.rows.reduce((a, b) => b.minutes > (a?.minutes ?? 0) ? b : a, null);
+  const minor = plan.rows.filter(p => p !== most && p.recipe !== top && p.net - plan.rate * p.minutes < plan.net * .01);
+  if (minor.length) plan = fill(new Set(minor.map(p => p.recipe.name)));
+
+  const rows = plan.rows.filter(p => p.recipe === top || p.net >= plan.net * .02 || p.net > plan.rate * 1.5 * p.minutes), kept = new Set(rows.map(p => p.recipe));
+  const lots = plan.lots.filter(l => kept.has(l.recipe)), sum = (list, key) => list.reduce((t, x) => t + x[key], 0), hourly = list => sum(list, 'net') / Math.max(1, ...list.map(l => l.slot)) * 60;
+
+  let first = lots.slice(0, tables);
+  if (top && hourly(first) < top.rate) { const all = value(top, left, lot * tables); first = Array(tables).fill({ recipe: top, net: all.net / tables, players: all.players / tables, slot: Math.max(top.minutes, opt.interval) }); }
+
+  const load = new Map();
+  for (const l of first) { const x = load.get(l.recipe) ?? { recipe: l.recipe, lots: 0, net: 0 }; x.lots++; x.net += l.net; load.set(l.recipe, x); }
+  const now = [...load.values()].sort((a, b) => b.recipe.rate - a.recipe.rate), best = now[0]?.recipe;
+  for (const p of rows) p.made = p.lots * lot * (1 + bonus) * (1 - p.recipe.burnt);
+  rows.sort((a, b) => (b.recipe === best) - (a.recipe === best) || b.recipe.rate - a.recipe.rate);
+  const planned = new Set(rows.map(p => p.recipe)), others = recipes.filter(r => !planned.has(r)).sort((a, b) => !!a.missing.length - !!b.missing.length || b.rate - a.rate);
+
+
+  const { have, seen } = holding(data, opt.have), spare = { ...have }, room = { ...left }, picked = new Map();
+  const enough = (r, from) => Math.min(...r.mats.map(m => Math.floor((from[m.name] ?? 0) / m.count)));
+  while (true) {
+    let pick = null;
+    for (const r of usable) {
+      const n = r.off ? 0 : Math.min(lot, enough(r, spare));
+      if (n < 1) continue;
+      const v = value(r, room, n);
+      if (v.net / n > (pick ? pick.v.net / pick.n : 0)) pick = { r, n, v };
+    }
+    if (!pick) break;
+    const { r, n, v } = pick, o = picked.get(r) ?? { recipe: r, made: 0, net: 0, players: 0 };
+    o.made += n; o.net += v.net; o.players += v.players; picked.set(r, o);
+    for (const m of r.mats) spare[m.name] -= m.count * n;
+    for (const [name, k] of v.sold) room[name] -= k;
+  }
+  const owned = [...picked.values()].sort((a, b) => b.net - a.net);
+  for (const o of owned) Object.assign(o, { out: o.made * (1 + bonus) * (1 - o.recipe.burnt), minutes: o.made * o.recipe.secs / tables / 60, short: o.recipe.mats.find(m => spare[m.name] < m.count)?.name });
+
+  const unused = recipes.filter(r => !owned.some(o => o.recipe === r) && enough(r, have) > 0).map(r => ({ recipe: r, most: enough(r, have),
+    why: r.off ? 'off' : r.missing.length ? 'price' : value(r, left, Math.min(lot, enough(r, have))).net > 0 ? 'used' : value(r, Object.fromEntries(r.out.map(o => [o.name, Infinity])), 1).net > 0 ? value(r, Object.fromEntries(r.out.map(o => [o.name, o.cap])), Math.min(lot, enough(r, have))).net > 0 ? 'stock' : 'sold' : 'loss' }));
+
+  const net = sum(first, 'net');
+  return { job, me, tables, lot, saved, recipes, ranks, others, plan: rows, planNet: sum(rows, 'net'), owned, unused, have, seen,
+    first: { rows: now, net, rate: hourly(first), players: sum(first, 'players'), minutes: Math.max(0, ...first.map(l => l.recipe.minutes)) } };
+}
+
+function shopping(result, rows, saved = 0) {
+  const need = new Map();
+  for (const { recipe, lots } of rows) for (const m of recipe.mats) {
+    const n = need.get(m.name) ?? { ...m, count: 0 };
+    n.count += m.count * result.lot * lots * (1 - saved);
+    need.set(m.name, n);
+  }
+  return [...need.values()].map(n => ({ ...n, count: Math.ceil(n.count - 1e-6), cost: n.count * (n.unit ?? 0) })).sort((a, b) => b.cost - a.cost || b.count - a.count);
+}
+
+const PREFIX = { common: '', uncommon: '고급 ', rare: '희귀 ' };
+const graded = (name, prefix) => name.startsWith('신선한 ') ? '고급 ' + name.slice(4) : name.startsWith('최상급 ') ? '희귀 ' + name.slice(4) : prefix + name;
+const readShop = raw => ({ updatedAt: raw.updatedAt, nextAt: raw.shops.map(s => s.nextChangeAt).filter(Boolean).sort()[0],
+  items: Object.fromEntries(raw.items.map(i => [PREFIX[i.gradeId] + i.baseName, { price: i.price, base: i.basePrice }])) });
+function readMarket(raw) {
+  const items = {};
+  for (const i of raw.items) {
+    if (i.currencyId !== 'cookie' || !i.avgPrice) continue;
+    const name = graded(i.name, /_gold(en)?_star$/.test(i.namespace) ? '희귀 ' : /_silver_star$/.test(i.namespace) ? '고급 ' : '');
+    items[name] ??= { avg: i.avgPrice, min: i.minPrice, max: i.maxPrice, volume: i.volume, low: lowPrice(i) };
+  }
+  return { updatedAt: raw.updatedAt, items };
+}
+
+function lowPrice({ variants = [], avgPrice }) {
+  variants = variants.filter(v => v.avgPrice);
+  let left = Math.ceil(variants.reduce((t, v) => t + v.volume, 0) * .1);
+  for (const v of variants.toSorted((a, b) => a.avgPrice - b.avgPrice)) if ((left -= v.volume) <= 0) return v.avgPrice;
+  return avgPrice;
+}
+
+
+const POTION = {
+  이슬: '#b4536b', 산들바람: '#4fc48a', 활력: '#3567b4', 풍요: '#72b447', 물결: '#4aa9bb', 숲: '#6f9752', 화덕: '#d2622c', 흐름: '#3270cc',
+  파도: '#2a6b8e', 나이테: '#c88f4f', 볼칸: '#c8402f', 담금질: '#6b7683', 미식: '#8f5a36', 결실: '#bac14f', 제련: '#e8752f', 토트: '#5d64a5',
+};
+
+const ELIXIR = {
+  이슬: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACA0lEQVR42u1bPUhCURT+jHCOoLEhGxpaipYKMZKKhrZAokJyCAIXGxojw7EhlzBo0KQiWlv6Q8ksDQqLaHCohmjJpc1osSFvkai99L2rPr9vvO/oPZzve+ece957AEEQBFG/MMjaqKujN6PE7iYZN8gMQEO9K6BRFvPhwJgi+8EZZGQqgQqQtVHs8LIqA0AFyNro7PZFoaWRCtClApptHmWGbg8VoCsFiHpuCkUyABBcnc1rZ5/fYCeo6xzwGDkFAKRTzqLX2QcwAAwAA8AA6LEKCATid1QA9DwTFBOg6PUWAMDcMw0AmHIvKvr9dvYsYLIM/OoPtOoQqQC1GfftJzVxNBaKaKIIVoFqZ16gz2rJXVJlekwFlMv86+YVAGBcksOJ0NFXlbCOqKIEVoFymX8In1fEcX8iCgB4zyqh1OrAwxADwBxQ3fd+/7ILAHCx5NUkF7APkL1hp/0p7/p9sC3veiHmmQNkKyCdMqrCuGB6aKUVAHCy8FzUjlWg1nNAISYF80rtqYBKKUDU0+FRWwYAjg/2AADt2ev/7QcKVQGeBWotB/zFfKEOTq173NFtBgD4mAMkT4XF2UDM+Y3e9Yo4/uGaA/DzHIETIdnPBXLf/nY0tUhx2P+WUvXtcioAGn0PIBQxubtW0v/tTDg1YZwKkPXFSKk5QmvGqQCCIAiC+MYnfAzObLslpbUAAAAASUVORK5CYII=',
+  산들바람: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAB6UlEQVR42u1bP0sDMRx9p8VvoB/ApegggiIKpYVO4uIkiiKCn8BVsFJUcLSD6CaICoqLIhQdLFRuEOHgJqWgdXPQRScXpQ4lQgNn05rE8/re1F7zp7zfyy8vyQUgCKKV4djqqD8+XFEp55euHZsEtLW6AmK2Ij/trqhVSCxXbCqBCrDV0dH5aSgJoAJsdTQVG1MqdwCPCoi0D3C9fQDAw1utLZhLz9IHMAmSABJAAkgACSABJIAEkIAIrgYFts9KVEBLrQbFKnAmm1HbD8iugnuCUcgB8vpfdex3J1Pio5XdYSogLJEXGEkn5UdGlUAFmIr81nsZAOD23TfVnn95AwAYNJwT6ANMRV4XNhfXq0pwhgAA5auiVp9ABWgf8893NeUSXT013+Xfg8rJ5f2NEyNKoAJ0Rz4o4seVqh+YcOIN9SfaM6UE+gDdDQaN8UYjz/2AsOUAMfZ3C3sAgIuOxx8j3ixUZw1duYA5wHQHQfN7ozmEOeC/KUCev8FzgYg5QTEbZF7zTXn7eqjnHGO5JzrBUKwGxX7/4Udeqd7k6Dh+80apeN9Q1/kBFQDN9wDalwYAAC/FWy1/sDPVCwD4XPOM3CugAmD4ZohQxE56Qan+fCFnNOJUwF+dDsuKkGEr4lQAQRAEQXzjC/UI1phcyj9dAAAAAElFTkSuQmCC',
+  활력: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACAUlEQVR42u1bPUhCURT+DImWltYawiVqSXApEq3GcowIiigqKgihqamImpoCCSr6RQoK3PqBhizNMAnFggqXpgT35rBBb5GoPfS9qz6/b5L7jtzD+b53zrnnvQcQBEEQ1QuDrI3MLR1JJXbR2INBZgBqql0BRlnM3xw6FNn3jCEpUwlUgKyNglehsgwAFSBro7unuELLWipAlwpoGFxVZri8SgXoSgGinpu8/iQAuNenstqNzu+wE9R1Dnj3+wAAkcRs3uvsAxgABoABYAD0WAUEQo8vVAD0PBMUE6BA+AgAYLWMAACGlxcV/f84fRYw2ex/+gOtOkQqQG3GN89imjga9Po1UQSrQLkzL9DZa8tcUmV6TAUUy/zcaV36SrsUh+8DbgBAV7pKFKsEVoFimX9+fC2J43HfXkoJ1uaiqgMPQwwAc0B53/sbS92pfVduNckF7ANkb3je58q67rh0Zl3PxTxzgGwFRBJGVRgXTIcXogAAy5o5rx2rQKXngFxMCuaV2lMBpVKAqKfO/qEkALguTgAA+2grqB/IVQV4Fqi0HPAf87k6OLXu8Ub7ROrH1zVzgNSpsDgbiDn/1u5bSRyfmWwF8PscgRMh2c8FMt/+/mwakOJw/YdH1bfLqQBo9D2AUMTBdmHKGJ/2aMI4FSDri5FCc4TWjFMBBEEQBPGDb0bTyDa3QVEEAAAAAElFTkSuQmCC',
+  풍요: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACHElEQVR42u2bTygEURzHv2u1Fwdxc1WilKZcKK38uXFwoWTTpBwc1V4cplZ7cFFqLw5Kko3alJKiRNYWkm2pxUariOTm4IIahzVkkmZ3Z97Mmu/3uPt236/3+7zf+/1+8wagKIqi3CuPqImk+hbVyLhU5tAjcgHK3E5AuSjP7y70GhrfIUMVSQIJEDXRwdaRIxeABIiaaP/03uBInykxx2gMIQGiJqoeCBsbGArnlU8E1+oAANN9V4wBjiRA24u1O3EVABZnRn8dNzw+l1cm6OvPmR6J3hSVSZIAURNl43sAgOTj2J/fj/RIP/b4/EbK85uHpZix2oIEOIUAo9J7XE+EpuS1OdUjCXC6gXoiWAuUOgFHx2lWg/jPPUEtV0+cLAEA2poDAIChkGLo99HPWqDW3/4jP7CqQ0QCzPb47HrGEkMPduKWEMFTwOme19Ta6dd/pDITtIMAvefX7iYBADWSGIPPVi8AAE3+LlNI4ClQrOcT5w+2GL69/JwjoaqrqNPB9QRwARgDSmzvmx0LuAWcaphS0QClooExwDGZYPJRbPMo/HLJU+BfL4Cc9ULOehkES64WiGysAABu3xTWAq7uCNmdCXYPVgIAnjYZA8R2hbVYoPX5Y+kpWwzvb5wA8P0cgR0h0c8F9Le1tDs7Vus19g4zb5eTAFj0PoBGxLS8VND/BRcClnicBIh6Y6TQGGG1x0kARVEURX3pA8g61eLmfBFjAAAAAElFTkSuQmCC',
+  물결: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACIUlEQVR42u2bO0hCURzGPyWaoqGhrQctLUFFS0H0mgIbo6XoBVGNjgWBINQotGQEZVEQ0Ra9hqwsMIusoCCXoCJwaIoazMEGO4ESevXec3x936Tev/cczv/nd/7neC5AURRFFa5MqhpqqG2OaIm7DVyYVA6AudAJKFKV+WNXj6b4zmFEVJJAAlQ15D30ZeUAkABVDZ3dvWmMLCYBeUlAWZ9dW6DNTgLyigAxn9e4PREAWHOM/Rs3aF1iJZjXHvDkOQUA+IOTCa8LTVg7YtYOTseJiQTkMgGpKj7jsogoeAJyZgCcjhOTDB+gB6hu0Hf1YIg3CE/QSwUJgKQdoPPrdQBAa9MAAKDfNpPwe3/XbfYIANS0tcfUB7IqRDN3hQ3O+MJOQEpHvW7Pv0TorQ/oAdmeeaGWrrb4jzgLZISA+Mw7X0JRM6mvVtJh7+ZelIjfWUKQkO4swVlAb+bdj+8Z6fjN6laUhPISXfUCV4OZathyFIblKMzlcNZ7QLb99o32AtYBshuY7aqKeT/tfqYJ5iQB/qAIDenKuFYiVJFDAoy+YbJMJSNCtVewDkh1LTC/uwkAuPz+4lqgoD1AVuanPioBAHOlLwnjGof6oi/29+gBSneFhReIffzF+9eMdHy8rgIAsPF7pog7Qqr/F4g//f3ZO6ykwyXbLhh5upwEQNLzAIKI5ZHutO43unIgJeMkQNUTI+l6hOyMkwCKoiiK+tMPMjnjuKWQK8gAAAAASUVORK5CYII=',
+  숲: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACIElEQVR42u2bP0gcQRyFvxNNoyIEC1stFCyCQQgpJHKmlRQKNgmSQguLFDaxSISDM41FBC0sTCFixEItFIsUOfFPiH9QI3JBm5gigUPttBPcFHEUFz3vztvZY++98mb2Zpj37duZ392CJEmSlL8K2Rqoruapk0q/H/urIZsLUJDvBBTacn5htDml/uHXODZJEAG2Bvr+ZS0nF0AE2Bpoeedvij0fiIBAEvCwLZpax0hUBASKAPM8r4otOQBjA5039mvvHtFOMNAZ8GtpEYCtRFfSdqO+licOwPuZ9ZAICAIB6co4b0hwfy4Cgk7AbY5nmwgRYHvAtY34va6fihckrTSlu48QAXhUAVrZHAegof4VAC8jvUmvu2yPRB2AqmeN1/YHbmdjPbUAxL8dAvBm5VgZgB9VYbfjw3P7nkz088Upcaih/MZ2Q4AywBYBtpy/iwT3vS8CvH4KuJ2fiH0EoKzYzoRPK86z4rwISDcDbnN+8/cfXyb+dToBwKPqcNL9ggjQAmgB7pcBft37lUVNABycxTzNAu0DcnVidzmvDLBNwFYiO7C0PP7/y9DM9oieAnmZAbnivAjI9CwwOD8JwN7Pfp0F8joD/HLe6HlrBQBHu8oAuzVBkwWmjj+7MODLxF+Eu4GrGqEqQn5VhY1KG0usTPhk8ZRs/rtcBODR+wCGiA9vP2X0fe/6OzxxXATYemMk04zw2nERIEmSJEmX+gcxu9o7HqfQ3gAAAABJRU5ErkJggg==',
+  화덕: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACCklEQVR42u1bP0gCYRx9F9FSkzQ22dBY4FIQRtFmTkEQhUTQUCTRUERQSC6BQ5BBQxARhS1N5hCEoRUmkeRQIKRDFAhGU83XoEclopd39/nvvUU5P+9+/N773u/7fXcHEERNweMLyB5fQNbrfE2NnlAmgJOqQec+FZBDs6gL9XT1qmLvIXEr0QMEQhLF/OXBiKrxg1NnRZWg+MDSuE2iAmrJAyLnUc1VQE/mqQDRCriKv6kc2VLwqN7MUwGiFWAac6sb6HKD64B6UoBSz83BsAwAh1szBcc5Fve4EqxrD0iFQwCAWHq26O/cD2ACmAAmgAmoxyqgIHr3SAWgnneElB2g6/sjAEC/ZRIAMOFaU/X/41wvYLYO/FkfGLVCpAL0ZnzXnzAk0EgwbIgiWAWqnXkFfUPW/EOyHkqgArQyL92sAgDmTGICzsSfsl+sNl2UwCqglfmP0EtFAvdefAIAnrttmqoDmyEmgB5QHXO/Y34aAPC6sy/UC7gOqJZA/ss8PUC0AmLp7FBLmReyn2Y//aOsAo3pAdXGPBVQbi+wHTjJekFy2dBeoJRnsBeotAcY3QWW8gzncBsAYCFDDxC7K6x4gbLP33m4UpHAk45NAD/3EbgjJPq+QP7T3+vmLyEBb6RaoefT5VQADHofQFFEu9df1vnenXZDGKcCRL0vUK5HGM04FUAQBPEL34IVzopTrwxyAAAAAElFTkSuQmCC',
+  흐름: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAB9ElEQVR42u2bPUgDQRCFX8QipSGFjZVNwMpSORJ/wEIESxUsBQsxNmoKIRAQLLRTMSBYCCoqSFARCxujHmihWAXSCOnSiJZ2sQgbyMLF9dzdmOS9Kj9z2TDz7c7M3i1AUVQrK2BroN5IX0nF7jX/GLDpgLZWJ6DdVuSHdm7ULpgbKdkkgQTYGuh6+0LJLmjZASTA1kAzEx1KdocpEtDcdcDD8wEA4KVYDd/C2BTrgHqIDqAD6AA6gA6gA+gAOoAOYDdoSenLPAloqW5QdIHTqaTifsAquCfYDGuA3P+rzv3u2IB4aWV3mAT8l8gL9Q/H5I+MkkACTEU++dQJAHBz/oYouOcAAMfwmsA6wFTkdekovlgmwQkBAN7uslrrBBKgfc7fvlfZOYPhqvfy9152sn3hbM0ICcwCuiPvFfH7yXUAQBSJmpH2JmOlbCdI0JQdSIDuH/SKZPQkAe4INXIWEHN/8+oYAJAphGtG3K9Us4aurMA1wPQAXvn9t2sI14BGI0BE3nZESYDpXkDOBkv78FXb/6RK5ehRP3QV01p6AhKga79/7/RT6brR+XH85YlS8byhrvsHJACazwF89cQBAB/5rJY/GIqUu75gbgsmzhWQABg+GSKI2N1wlK6fXXaNRpwE1OvusEyELFsRJwEURVEUVdE3KR/PZRZba4YAAAAASUVORK5CYII=',
+  파도: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAB9klEQVR42u2bvUtCURjGH6MlCPwXokGHFqe+BoXaamgtGlpqKKTAoa2QGgOhCF0iEIpaJYogGq4YfUDRUqBINIm0CUGjDXUCj3o9xj3nXvR5Jj/ecy68z++8vudcL0BRVDfLZ+pCoeBoVSXuOX/nM5mAnm4noNeU86HdhNqAtVjVJAkkwNSFrGRGKc5vOAEkwNSFVubCSnHHcYsEdHQfkHs8AgA8lWvhW52eZR/ghpgAJoAJYAKYACaACWACmADuBg0pdZYnAV21GxS7wPn4huJ5wDZ4JtgJNUDe/6uu/cFwRLw0cjpMArzivNDYRN3ZoVYSSIAu56O5DwDA7WvpX/NV7gsAgHHNNYF9gC7nndLl+s4PCSMBAMBb1nK0TyABjq/5mxfbcQfRyYafL+5f29eEzIUWEkiAbudlx5s5rRrnNAnsA3RNLBxVdVy1FrATdKsGiLW/d34KADgslhqu/VbOt0vMVv8wAGDz80FLLWANMLXmW6nZONl51gCvEmC6epMAtztB8WuwlL5S29//Vm1Z/pkppXg5bqhcZCfoid2gOO9PnmRrvv96L9S87xsINJxHjmsVL/5v6NT9AxIAh58DqAQjts62K0GCP29pea6ABEDzkyGCiHRiWWn8Qiyl1XES4NbdYZmIun7AkOMkgKIoiqL+9A2fQOCN3q2ahwAAAABJRU5ErkJggg==',
+  나이테: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACDElEQVR42u2bv0uCQRzGH6XNPyBoCSIqqCCcclFoi1oasqTlXVobo6EflptjS4OLQ2HZ0JDSbAQ1lAUhZEPQIkmzU6ANvid09NL72t0p+jyT+t7dK9/n833vvve+L0BRVD/LZ+pEM+OzDTftnsp3PpMB8Pc7AQOmnL84GHXVfmkXDZMkkABTJ8qevXalJyTAWKSX99w1LCVIQE+vA24ejgEAxY+f8G0srHId0AkxAAwAA8AAMAAMAAPAADAArAYN6eiyTAL6qhoUVeBafMdV+5N4AtwT7IVrgFz/u839kXBEfDSyO0wCusV5odBcWP5JKwkkQJfzn/k4AGCqVG1rvPtixb4mLGolgesAXc6r0lbyEQDwFWyS8HZdULpOIAGqnX95bub8xPTgr/3EcSeJfnK79FVFCwmcBVQ779Vx4ayQ5UCCNT9kt88pnR1IgOoBnXLY0XHbWfm45XI8zgKmCBC5f5g/tXN/+1/OCOcjsWYuFzI5T/1UXQtIgOoB5XWA+C7nvpBwvpX7tsO6c58EmNoVFk5aHmcDWQErBQCopddJQEdrAXk2cOuIXBvIuf3XcVmpalBJTUACVO3318/3PfWProyhnSdJxfOGqu4fkADV7wHEJusAgOJ7TckfDA4HAACZkl/LewUkAJrfDBFEhJJZV/1vN6NaHScBnbo7LBMhy5TjJICiKIqiWvoGy9TwUny5dWAAAAAASUVORK5CYII=',
+  볼칸: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAB4UlEQVR42u2bMUhCURSGf7OGqDEagqAiaK2toAwcbAiEICFoamhpMKpZeCA0FjgUDW0FQVBguLhVDi1FQ4sR1RhRtBgNIjboC7wk3ure40v/f3q+d3xXzvnOeefe6wMoimpm+aQGGh4aLerYXWcvfJIOaCEBQpE/X2rXsp/Y+hAloekJaJUa6Ggnp2npB2tAIxLwHHP0DJ04CWjoPiBzuQcAuHqqhC86Pcc+oB6iA+gAOoAOoAPoADqADqADOBsU0vZJlgQ05ZrgvBPTst8vrwdwTfC/1wB1/q+b+wOBSfewKEECCfBK5F2NBQPqKaskkABbkS/uLgIAZtO5X93v9iZfOghNWSWBfYCtyJvS6sYbAOC1TML92anRPoEEmI78i2bO9yXC355/jCYrPneFOq2SQAKkIq9GXI20alft+nr56WCKBPYBpm84c1fa3z8eLGjleLXrtUhgHyBdA9zcT6QOAAAjqYUfVX3dHNeVqVrAGiA1kFROswZ4jQCvRp4E/LUTdJ8GvcsRK5Gv1U+s9QTZCXpiNuiu93fHHUj+39DU/gEJgOH3AFb8pZzNvOeN/MDxjjYAwGbBb+W9AhIAy2+GuET0Jw+1vv8QjliNOAmo1+6wSoQqqYiTAIqiKIr60ifvadYwWOLUagAAAABJRU5ErkJggg==',
+  담금질: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACXklEQVR42u2bP0gbURzHvynBDh0qOOhaBwUlxApKHWJCg0sdXBULgji1IkUQOyhEguDUQbSCm6DoKqIgIsQqRKK2psEDHSpuLv7pIKIIcThPvONCLva9l0vz/U7J3bt38Pt+3u/93jseQFGu1loimV5LJNOy+n/BEBep8yTgQV5VL6qrfufIzf3DbY/KAJAAVc539HwEACQSu7btNO23qX19bTkJUCGPKgJuvLeO2r+8KzHlgrOr0zQAlL2q8JCAQp4FuoeijtrNRaLgLPA/5QBrLtjamwUA/Dw1w9fX2m5bBxjVYEujnzmgoHPAc9YCMp0nAW4lQJXzJMCtBKhyngQwAAwAA8AA5GMWmFo6JAFFuSPUGRnOaT9A1e4wc4Cq9b/TsV/ZHDR+plWQQALc4ryhpvfN1ktSSSABspyPa1cAgOvzi2f19+cgqSQnsA6Q5bwoDXwZ1Emo9etk/NgQWieQANHOx3dS9tm9wWd7PVN7q9q0CQDAyG1QKAkkQJbzVsdFkSGaBNYBsjp2OrYztRv+cAwAiK68AQD0vdaJO2ElmCcCjLE/vrzwMPb/5uR0JmczKdt9UZUiCVD1IqfOz3//BgDo+NQP7ggVMgFWJ7M5b0iV8yTgXytBYzaIrW5JzRGP83/8EgCwWNOrV377KVaCrlgNGvv9O+uxnJ5PxdcBAL6msO396VDK5PzoTQAA0BAOARD3/YAEQPA5gKqA7tSRlluFOPP20vS/61ep3l+Nvlo82tyEjHMFJACST4YYRPR+/ezo+YmxSamOk4B8fR22EmGVKsdJAEVR1BPdAzuTEr+DvLsNAAAAAElFTkSuQmCC',
+  미식: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACEElEQVR42u2bPUjDQBzF/ylZuigOndwK4tqxFWnBTRRcK+KoQ1GhqyAUiq6CQxQ/JhXFrUjRVSmNg0pHi1BBEIQOgg4uQh3aqySm5Rovl7N5b2nTXj6498vL3T8JEQRBQZYma0ex0XiDp12leqPJ7IAQCJDk/GEmwtV+3qhLJSHwBOiydmQUnjlbhgkZ0I8ERBc2uNqZuTwI6OtxQOnuiIiI7l+t8K1MpTEO8EPoAHQAOgDjACVV2py0zB7HsxcaCAgSAXbH7USIIgME/JcD5SUCBKhOwPZ5Vch2lnbeLCS4zQIQIGsWOJdb69qu/X8u3+hlVjgY0h2rzrzrgwBZ83/ecz+aTLGvjiSw7SaGPy3rsWXzJYwM8JUAt863nZxI2n9qeFkpAgFeOf90kG2mdKXuanvvtx+tTJi2kAACSLGqcCfnRSm7XyMiooF4k4Ta9VXX9O81K0CAaOfNDud8IuZ8d9jkzIizViZ0IsHtVQIEeOW83XHT5dWAlwQQoNpcQJTjhPsCimQAO/e3iqdERDRUXO7JaaPc/MyMkVJZgAyQtSNRziMDgtIBRvknN0CAiiNBdjV4WE/7cuCXegojQSVmg6yeX9tbJZnPGx63nif8a60QBJDg9wBYheax/iXkAEciumO9X1SVGASQx2+GMCJmdwtc658sznjqOAjw640ROxG/6geSHAcBEARBENTWN6kd3le/uWuKAAAAAElFTkSuQmCC',
+  결실: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACEElEQVR42u2aP0gCURzHv4aTBBE05iKYSBgNGeLQGIhLNAWNLbk01GJBIARRUA1NDTUWTW4uDS5B9MchOkRE2toSakkoBBvON2h33nndvfPP97uEvecJ9/3c7/d99x5AURRFDa88sn9wNhRraP3/uXzvceMGjAw7AV7Zzuf2I5rjyR003CBhhDVAkvOrmV0AQOTlWHOeMrMFALjM7EmtCSRAdg04WPZpjqezNbAGDFMOEDVB9jNPAtzqAnr9/28eUNgFBjIJXv0smZypsAYMdA44zV1rjm8kV5gD2AZ5Awa4Cwg9PBVJwEB3gfbkJ5KdyP5GEmuD+Ul1dfj45nO0O5AAp5w3n/w6q3K+7SgJJKBXnZdFAnOAXc5/RdV7OVU8BACEp8Mdv18qljqOz9VCAICCrwwAyI/X1e6AWnNGzJZ9BNYAu5wXjho5b5YAPZ1dVAEA/g+vLTWBNcAu561qMb7Z8vnm7qTj/PW1iRYS/lsTSIBdFzL77PvHEurfeELT8W6JYA6QTYBSeAUABKJBzapuRIJZR512ngR0S4Corulsc5cXFdXxVNhSN2h/1pkD+m012L7fH0gFTdWCXkmAJMDu9wF6JOit7tx2ngQ49U5QkPC9ULflurmjT74T7Mt9AUHC7WjV0nXe8+C+QF+fD7BKgiznSYDsU2JGJMh2ngS4dUbI7KoTPB9AURRFUU7rF5fL/fEUW+n+AAAAAElFTkSuQmCC',
+  제련: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACHElEQVR42u2avUtCURjGHyNplMhE6A+IhuCOtqVbRBG0BA1t0STU0hCVFI0ViEO0NQQRWGBEQ1AWDkUUgjQEQRAEYV80O9igR/Byr1ft3HP9eJ7t3qP3wHl+533f8wFQFEVR7SuX6g61/kDe6H366cblxAB0kADFzm/tRQ3bF2bCjpBAAlQ5Px1ZBgC8ZdKGv+sb1AAA+5F1pSSQANUxYHhyzLA9GT9hDGirOkDEBNVzngQ4lQXM8r/T9UDbE9CpqqP7l4+GHADGANXRP3p6YNgeHp1iHcApwAFo4SwgdHv3SAJaOgvoKz9R2Yna30pibeD2dgMAcp8/tmYHEmCX87Iqv8NYzFYSSECjOq+KBNYBspwPvq4CAAausgAAf8hX8f/vF9myZ//SbHn7xm7Z8/NXFwDgoZgdNBT6/y8JjAGynBeOWjlf0tBERcfNFEkWSejxSIkJJECW86W5bEVA0flqHbebBGYBWR8yc35u5RcAsLPm4X5ASxCQSJwXYoBmnNf1JOidF3Nf5H2zWDBy6QYAnAVzJKAh6wBxyrutpWqrA6rMAoIAIUEC6wCnY0BppOPIA8A8iiSEUvVVhBbO69+7vR6pq0LGANk3P/QxQb/aq7UClD3nSYDde4KChMXvIynfHc/4uCfYlOcCgoTA9XFd39nM9/JcoKnvB9RLgirnSYDqW2JWJKh2ngQ4dUeo6rUGuCNEURRFUTbrD0QrDP2iPuKwAAAAAElFTkSuQmCC',
+  토트: 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAACCUlEQVR42u2aMUvDQBzFX4ruKk52cSh0EEoWMSCIY0txURCLg1+gdBAcC4WOgkPpF3CqCDoUCgUHF4WKCqXUQRD8AAq6O8ShvUJC05jkcmnse0uHXJqQ97v//11yAEVFKj1tmHraMKO6fmLWDdBUOu1lfPe1o5EABZpTfcGz8xoA4PiopNRpEhBVDRBzf9qcJwF8AHwA0eQAdgEmQSZBiqvBWU6CblLdHbgaVHWh5/cPT+NPGy1LXTgp5DUS8B9yQK11MfZ4KX8wce7biRDaWF8DAGylVjUSEIc3Qn5lrwGCCL/Ok4CoCHh4fJFKhCDBb5cgAarW/YeV8sTzRscrVRMA5pcXAQA/n1+hJkPmgLCc95r8nHRZr48lIejcJwGyCAjLeScS9otFqWsDEiDN+adBQ+nc9wAAxmZm4vlinF3iPPvxXrcBAFhYSkjtDiRAtfNuBLhJNglMgrKc/6uy2VQgAjJ6wUrCMDHqGNyfVxJIgKw/cpv7wnmhSnV38Fu+Br8NxomAZvMGAJBcyY2t6k4ktNtvFhKidp4EBM0B23s7FhKCJkDmgLjUgNGTvsKQBNEFcr4SoZPsXYJrgWl/H+BUE9xWearnPAmQnQSdagKQlFL9w3KeBIT1ddheE+5uv/3dWKLP7wKx3h/glwRVzpMA1bvE3EhQ7TwJmNa9wqp3j3OvMEVRM61fONgcP6E3So8AAAAASUVORK5CYII=',
+};
+const DISH = {
+  '감자 수프': ['#ebbe63', '#3f7914'], 호박죽: ['#ea8a06', '#ad4202'], '송어 버터구이': ['#ca933b', '#793411'], 무조림: ['#ac3506', '#dc964e'], '우렁 쌈밥': ['#84c73c', '#7d3f1c'],
+  옥수수전: ['#f3ae38', '#6da32c'], '피라니아 튀김': ['#f2a21e', '#aa4511'], '비트 샐러드': ['#ba8640', '#940d3a'], '해마 맑은국': ['#d9a346', '#d85804'], 애호박볶음: ['#b54e20', '#8fc83a'],
+  오이냉국: ['#74a534', '#cee277'], 양배추찜: ['#d6b25c', '#a65434'], 레몬구이: ['#e1a234', '#8a3108'], 호박전: ['#f5b12b', '#b14c08'], '오이 샐러드': ['#d15818', '#68ab2c'],
+  양배추전골: ['#db8720', '#dbde4b'], '레몬 세비체': ['#b58728', '#6aaf33'], 레몬에이드: ['#eec753', '#e9e198'], '쑤기미 매운탕': ['#c6360f', '#e89e3a'], '토마토 파스타': ['#e43411', '#f7aa40'],
+  '고구마 조림': ['#aa4e24', '#edaf39'], '키위 소스 구이': ['#eaa933', '#c0d22b'], '청새치 스테이크': ['#f1b362', '#c14226'], 고추튀김: ['#eea61d', '#9d3e17'], '키위 카르파초': ['#f4887c', '#4d6d90'],
+  '바다거북 수프': ['#ea8707', '#c44e02'],
+};
+
+const THING = {
+  물병: ['bottle', '#5a9fd8'], '꿀이 든 병': ['bottle', '#e6a11f'],
+  설탕: ['pile', '#eef1f4'], 뼛가루: ['pile', '#dcd9c8'], '코코아 콩': ['pile', '#8a5127'],
+  '수박 조각': ['wedge', '#dc4540', '#5e9b3a'], '말린 켈프': ['stalk', '#4d6034'], '발광 열매': ['berry', '#eda12f', '#5f8b3c'], '달콤한 열매': ['berry', '#c8283f', '#4e8b3c'],
+  사탕수수: ['stalk', '#93c765'], 밀: ['stalk', '#dcb748'], 감자: ['round', '#cfa95b'], 당근: ['root', '#e8822a'], 비트: ['root', '#9b2d4b'], 호박: ['round', '#dc7d28', '#5c7a34'],
+  '참나무 심재': ['log', '#a5844f'], '자작나무 심재': ['log', '#dccfa6'], '가문비나무 심재': ['log', '#7a5836'], '정글나무 심재': ['log', '#ad7a50'],
+  '짙은 참나무 심재': ['log', '#5d3f28'], '벚나무 심재': ['log', '#dc94a4'], '창백한 참나무 심재': ['log', '#d8d2cb'],
+  다이아몬드: ['gem', '#5fd6d0'], 구리: ['gem', '#d47d50'], 청금석: ['gem', '#3558c0'], 레드스톤: ['gem', '#cf2a20'], 석탄: ['gem', '#474b52'],
+  송어: ['fish', '#c19a76'], 고등어: ['fish', '#4e7fa3'], 우렁이: ['round', '#86724f'], 강꼬치고기: ['fish', '#7d8f4f'], 피라니아: ['fish', '#b8483f'], 해마: ['fish', '#e0a03c'],
+  깃대돔: ['fish', '#e6cf4b'], 오징어: ['fish', '#dc928c'], 거북복: ['fish', '#e3c23a'], 날치: ['fish', '#5f8fc4'], 개복치: ['fish', '#8e9ba6'], 배스: ['fish', '#6f8a55'],
+  연어: ['fish', '#e0775a'], 비단잉어: ['fish', '#ec6b3a'], 쏠배감펭: ['fish', '#c4543f'], 쑤기미: ['fish', '#7c4a3c'], 왕게: ['round', '#c23b32'], 철갑상어: ['fish', '#6b7480'],
+  해삼: ['root', '#6e4c40'], 청새치: ['fish', '#3e6ba8'], 실러캔스: ['fish', '#41578c'], 복어: ['round', '#d9c27a'], 바다거북: ['round', '#4c8c6b'],
+  양파: ['round', '#dfb879', '#9c7a3e'], 상추: ['leaf', '#78bb48'], 무: ['root', '#eeeee6'], 옥수수: ['stalk', '#ebc43a'], 애호박: ['long', '#8cb84e'], 오이: ['long', '#4e9a52'],
+  양배추: ['leaf', '#a3cc76'], 레몬: ['round', '#efd233', '#6f9440'], 고추: ['long', '#cf2f2a'], 토마토: ['round', '#d8402f', '#4e8b3c'], 고구마: ['root', '#a4486b'], 키위: ['round', '#8fa63a', '#5d4a28'],
+};
+
+const plain = name => name.replace(/^(희귀|고급|순수한) /, '');
+const short = name => name.replace(/의 비약$/, '');
+const colorOf = name => { const key = plain(name); return POTION[short(key)] ?? DISH[key]?.[0] ?? THING[key]?.[1] ?? '#8b98a5'; };
+
+const FRAME = {
+  bottle: ['', '', '......cc', '......cc', '.....gggg', '......gg', '......gg', '.....gggg', '....g++##g', '...g+w####g', '...g+#####g', '...g####-#g', '....g##--g', '.....gggg'],
+  pile: ['', '', '', '', '.......+', '......+##', '.....+###-', '.....+##+#', '....+#+###-', '...+####+##-', '..+##+#####-', '..##+###+##--', '...#--####--'],
+  wedge: ['', '', '', '..********', '..*########', '..*#+##+###*', '...*#######*', '...*##+###*', '....*####*', '....**##*', '......**'],
+  stalk: ['', '.........+#', '........+#-', '.....+#.+#-', '.....+#-+#-', '.....+#-+--', '.....---+#-', '.....+#-+#-', '..+#.+#-+#-', '..+#-+#----', '..---+#-+#-', '..+#-----#-', '..+#-+#-+#-', '..+#-+#-+#-'],
+  berry: ['', '', '........**', '.......**', '......*..*', '....+##..*', '...+w##-.+#', '...####-+w##', '...###--####', '....---.###-', '.........--'],
+  round: ['', '', '.......**', '......**', '.....+####', '....+++####', '...++w+####-', '...++++####-', '...+#######-', '...########-', '....#####--', '.....#----'],
+  root: ['', '..........*', '.......*.**', '........**.*', '.......+#**', '......+###', '.....++###-', '....+#+##-', '....+###-', '...+###-', '...+#--', '..+#-', '..+-'],
+  long: ['', '', '..........**', '.........+#*', '........+##-', '.......+###-', '......+###-', '.....++##-', '....++##-', '...+w##-', '...+##-', '...#--'],
+  leaf: ['', '', '......++', '....++##++', '...+##+###+', '..+##+##+##-', '..+#+##+###-', '..+##+#+##+-', '..#+##+#+##-', '...##+##+#-', '....##+##-', '.....----'],
+  log: ['', '', '.....+++++', '...++#####++', '..+##-----##-', '..+#-#####-#-', '..+#-#---#-#-', '..+#-#-+-#-#-', '..+#-#---#-#-', '..+#-#####-#-', '..+##-----##-', '...##-#####-', '.....-----'],
+  gem: ['', '', '', '.....++##', '....+w+###', '...+++####-', '...++#####-', '...+###+##-', '....###w#-.+', '.+#..###-.+#-', '.##-..#-..##-', '..-.......-'],
+  fish: ['', '', '', '.....+++', '...+++####..+', '..+w+######+#', '..#-#######+#', '..##########-', '...#######-.#-', '....#----...-', '......-'],
+  plate: ['', '', '', '......++', '....++##**', '...+###****', '..+###--***w', '..###w--#**w', '.pp###w###*pp', '.pppwww##wppp', '..pppppppppp', '....pppppp'],
+  bowl: ['', '', '', '......+#', '...+##**##w', '..+#**####**#', '.pppppppppppp', '.pwpppppppppp', '..pwppppppppp', '..pppppppppp', '...pppppppp', '.....pppp'],
+  glass: ['', '..........w', '.........w', '...gggggwggg', '...g+###w##g', '...g+######g', '...g+###**#g', '....g##**#g', '....g+####g', '....g+###-g', '....g###--g', '.....gggggg'],
+};
+const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+const tone = (hex, k) => k < 1 ? rgb(hex).map(v => v * k) : rgb(hex).map(v => 255 - (255 - v) * (2 - k));
+const made = new Map();
+
+function icon(name) {
+  if (made.has(name)) return made.get(name);
+  const elixir = ELIXIR[short(plain(name))];
+  if (elixir) return 'data:image/png;base64,' + elixir;
+  const key = plain(name), color = colorOf(name), second = DISH[key]?.[1] ?? THING[key]?.[2];
+  const frame = THING[key]?.[0] ?? (key.endsWith('비약') ? 'bottle' : key === '레몬에이드' ? 'glass' : /(수프|죽|탕|국|전골|찜|조림)$/.test(key) ? 'bowl' : 'plate');
+  const paint = { '#': tone(color, 1), '+': tone(color, 1.35), '-': tone(color, .72), '*': rgb(second ?? '#7a8a94'), c: [150, 104, 66], g: [214, 232, 238], w: [255, 255, 255], p: [226, 232, 238] };
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 16;
+  const ctx = canvas.getContext('2d'), image = ctx.createImageData(16, 16), rows = FRAME[frame];
+  const at = (x, y) => rows[y]?.[x] in paint ? paint[rows[y][x]] : null, edge = tone(color, .3);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const c = at(x, y) ?? (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1) ? edge : null);
+    if (c) image.data.set([...c, 255], (y * 16 + x) * 4);
+  }
+  ctx.putImageData(image, 0, 0);
+  made.set(name, canvas.toDataURL());
+  return made.get(name);
+}
+
+const light = parts => parts.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+
+function poster(name) {
+  const color = colorOf(name);
+  if (light(rgb(color)) > .32) return { background: color, color: '#15191b' };
+  let k = 1; while (1.05 / (light(tone(color, k)) + .05) < 5) k -= .04;
+  return { background: `rgb(${tone(color, k).map(Math.round).join(' ')})`, color: '#fff' };
+}
+
+
+
+
+const JOBS = [{ id: '연금술사', bench: '연금대', unit: '병', kind: '비약' }, { id: '요리사', bench: '조리대', unit: '개', kind: '요리' }];
+const $ = id => document.getElementById(id);
+const shared = globalThis.SHARED;
+const KEEP = shared ? '제작추천-마을' : '제작추천';
+const state = { thirst: true, players: true, trade: true, job: '연금술사', spec: {}, interval: {}, hours: {}, over: {}, limits: {}, stock: {}, have: {}, off: [], goods: 'first', ...JSON.parse(localStorage.getItem(KEEP) ?? '{}') };
+const opened = new Set();
+let raw = null, data = null, results = {};
+
+const el = (tag, props, ...kids) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (k === 'style') for (const [name, value] of Object.entries(v)) node.style.setProperty(name, value);
+    else if (k in node) node[k] = v; else node.setAttribute(k, v === true ? '' : v);
+  }
+  node.append(...real(kids)); return node;
+};
+const real = kids => kids.flat(9).filter(k => k != null && k !== false), show = (id, ...kids) => $(id).replaceChildren(...real(kids));
+const n = v => Math.round(v).toLocaleString('ko-KR'), cookies = v => n(v) + '쿠키', pct = v => Math.round(v * 100) + '%';
+const pic = (name, size = 32) => el('img', { className: 'dot', src: icon(name), alt: '', width: size, height: size });
+const span = minutes => { const s = Math.round(minutes * 60), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return [h && h + '시간', m && m + '분', !h && s % 60 && s % 60 + '초'].filter(Boolean).join(' '); };
+const clock = t => new Date(t).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
+const when = t => { const day = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5), d = new Date(t); return ({ 0: '', 1: '내일 ', '-1': '어제 ' }[day] ?? `${d.getMonth() + 1}월 ${d.getDate()}일 `) + clock(t); };
+const bundle = count => count < 99 ? '' : `${n(Math.floor(count / 99))}세트` + (count % 99 ? ` ${count % 99}개` : '');
+const change = edit => { edit(); localStorage.setItem(KEEP, JSON.stringify(state)); setTimeout(render); };
+const field = (key, value, label, set, props = {}) => el('input', { type: 'number', className: 'type', min: 0, step: .5, inputMode: 'decimal', value: Number.isFinite(value) ? +value.toFixed(1) : '', 'aria-label': label, ...props, 'data-key': key,
+  onchange: e => change(() => set(e.target.value === '' ? undefined : Math.max(0, +e.target.value))) });
+const put = (box, key, v) => { if (v == null) delete box[key]; else box[key] = v; };
+const limitField = (where, m) => field(`${where}:${m.name}`, m.limit, `${m.name} 하루에 구할 수 있는 수`, v => put(state.limits, m.name, v), { step: 100, placeholder: '무제한', style: { width: '6em' } });
+const gradeOf = (x, o) => ['일반', '고급', '희귀'][GRADES.findIndex(g => g + x.name === o.name)];
+const costField = (where, m) => field(`${where}:${m.name}`, m.unit, `${m.name} 개당 값`, v => put(state.over, m.name, v), { title: m.from });
+
+
+const optionsFor = job => ({ interval: state.interval[job] ?? raw.jobs[job].interval ?? 6, hours: state.hours[job] ?? (Math.max(.5, +usualHours(job, raw.jobs[job]).toFixed(1) || 3)),
+  thirst: state.thirst, shopOnly: !state.players, trade: state.trade, over: state.over, limits: state.limits, stock: state.stock, have: state.have, off: new Set(state.off) });
+const withSpec = (me, typed = {}) => ({ ...me, ...typed, codex: { ...me.codex, ...typed.codex } });
+const jobs = () => JOBS.filter(j => results[j.id] && (!shared || j.id === state.job));
+
+function render() {
+  if (!raw) return;
+  const focus = document.activeElement?.dataset?.key;
+  data = { ...raw, jobs: Object.fromEntries(Object.entries(raw.jobs).map(([job, me]) => [job, withSpec(me, state.spec[job])])) };
+  results = Object.fromEntries(JOBS.filter(j => data.jobs[j.id]).map(j => [j.id, evaluate(j.id, data, optionsFor(j.id))]));
+  const best = jobs().map(j => results[j.id].ranks[0]?.name).filter(Boolean);
+  document.title = [...best, '제작 추천'].join(', ');
+  if (best[0]) $('icon').href = icon(best[0]);
+  drawBar(); drawStock(); drawBasis();
+  show('posters', jobs().length ? jobs().map(j => el('div', { className: 'best' }, specOf(j), posterOf(j), ranksOf(j))) : el('p', { className: 'wait' }, '게임 기록에서 연금술사와 요리사 숙련도를 찾지 못했어요. 게임에 한 번 접속한 뒤 새로 고쳐 주세요.'));
+  show('lists', jobs().map(j => el('section', { className: 'job' }, ownedOf(j), planOf(j), goodsOf(j))));
+  if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
+}
+
+function drawBar() {
+  const { shop, market } = data, toggle = (key, text) => el('label', {}, el('input', { type: 'checkbox', checked: state[key], 'data-key': key, onchange: e => change(() => { state[key] = e.target.checked; }) }), text);
+  show('switches', toggle('thirst', '갈증 40 이상'), toggle('players', '유저에게도 팔기'), toggle('trade', '기본 재료는 조각으로 바꿔 씀'));
+  show('times', el('p', {}, '상점 시세 ', el('b', {}, when(shop.updatedAt.replace(' ', 'T'))), shop.error ? ' (새로 받지 못함)' : `, ${clock(shop.nextAt)}에 바뀜`),
+    el('p', { className: market && data.now - new Date(market.updatedAt) < 864e5 ? '' : 'late' }, '거래소 평균 ', el('b', {}, market ? when(market.updatedAt) : '없음'), ' ', el('button', { type: 'button', className: 'plain', popovertarget: 'fetch' }, '새로 받기')),
+    !shared && el('button', { type: 'button', className: 'send', popovertarget: 'share' }, '마을원에게 보내기'));
+}
+
+function specOf(j) {
+  const was = raw.jobs[j.id], me = data.jobs[j.id], typed = state.spec[j.id] ?? {}, brews = j.id === '연금술사', tool = brews ? '막자' : '식칼';
+  const save = (box, key, v, old) => { put(box, key, v === old && !shared ? null : v);
+    if (!Object.keys(state.spec[j.id]).length) delete state.spec[j.id]; };
+  const number = (key, most, part = 1) => field(`spec:${j.id}:${key}`, Math.round(me[key] * part), `${j.id} ${{ level: '숙련도', tool: tool + ' 강화', thoth: '토트의 비약이 듣는 몫', stone: '현자의 돌이 듣는 몫' }[key]}`,
+    v => save(state.spec[j.id] ??= {}, key, v == null ? null : Math.min(most, Math.round(v)) / part, was[key]), { max: most, step: 1 });
+  const book = name => el('label', {}, short(name), field(`spec:${j.id}:${name}`, me.codex[name] ?? 0, `${name} 도감 단계`,
+    v => { const mine = state.spec[j.id] ??= {}, books = mine.codex ??= {}; put(books, name, v == null || Math.min(3, Math.round(v)) === (was.codex[name] ?? 0) ? null : Math.min(3, Math.round(v))); if (!Object.keys(books).length) delete mine.codex; save(mine, '', null); }, { max: 3, step: 1 }));
+  const before = Object.keys(typed).length && !shared ? evaluate(j.id, raw, optionsFor(j.id)).ranks[0] : null;
+  return el('div', { className: 'spec' },
+    shared ? el('div', { className: 'choice', role: 'group', 'aria-label': '직업' }, JOBS.map(x => el('button', { type: 'button', 'aria-pressed': String(x === j), 'data-key': 'job:' + x.id, onclick: () => change(() => { state.job = x.id; }) }, x.id))) : el('b', {}, j.id),
+    el('label', {}, '숙련도', number('level', 60)), el('label', {}, tool, number('tool', 20), '강'),
+    brews && [el('label', { title: '만든 비약 가운데 토트의 비약을 마신 동안 만든 몫' }, '토트의 비약', number('thoth', 100, 100), '%'), el('label', { title: '만든 비약 가운데 현자의 돌이 듣는 동안 만든 몫' }, '현자의 돌', number('stone', 100, 100), '%'),
+      fold('codex', '도감', el('div', { className: 'books' }, CODEX.map(book)))],
+    shared && !state.spec[j.id] && el('p', {}, el('b', {}, `내 숙련도와 ${tool} 강화를 적어 주세요`), brews && '. 토트와 현자의 돌은 그 효과가 듣는 동안 만드는 몫이고, 안 쓰면 0'),
+    before && el('p', { className: 'quiet' }, `게임 기록은 ${was.level}레벨, ${tool} ${was.tool}강, 1순위 ${before.name} 시간당 ${cookies(before.rate)} `, el('button', { type: 'button', className: 'plain', 'data-key': 'spec:back:' + j.id, onclick: () => change(() => { delete state.spec[j.id]; }) }, '기록으로 되돌리기')));
+}
+
+
+function sellOf(j, x) {
+  const top = x.out.at(-1), what = `${gradeOf(x, top)} 한 ${j.unit}`;
+  return top.player > top.shop && top.room >= 1 ? `유저에게 ${what} ${cookies(top.player)}, 오늘 ${n(top.room)}${j.unit}까지` : `상점에 ${what} ${cookies(top.shop)}`;
+}
+
+function endOf(j, x, className) {
+  const r = results[j.id], opt = optionsFor(j.id), minutes = x.can / (r.lot * r.tables) * Math.max(x.minutes, opt.interval), m = x.mats.find(m => m.name === x.scarce);
+  return minutes < opt.hours * 60 && el('p', { className }, `${m.name} 하루 `, limitField('end:' + x.name, m), `개로 ${n(x.can)}${j.unit}, ${span(Math.max(1, Math.round(minutes)))} 치`);
+}
+
+function posterOf(j) {
+  const r = results[j.id], now = r.first.rows, best = r.ranks[0], title = name => el('div', { className: 'poster-title' }, el('p', { className: 'poster-label' }, `지금 1순위 ${j.kind}`), el('h2', { className: 'poster-name' }, name));
+  if (!best) return el('section', { className: 'poster poster--none' }, el('div', { className: 'poster-in' }, el('div', { className: 'poster-text' }, title('없음'), el('p', { className: 'poster-say' }, r.recipes.every(x => x.off || x.missing.length) ? '모두 빼 두었거나 재료값이 없음' : '지금 값으로는 만들수록 손해이거나 재료가 모자람'))));
+  const mixed = now.length > 1 || now[0]?.recipe !== best, idle = r.tables - now.reduce((t, x) => t + x.lots, 0);
+  const group = (count, name, picture) => el('li', { style: { '--k': count } }, Array.from({ length: count }, () => el('span', { className: 'slot' }, picture && pic(picture, 48))), el('span', { className: 'bench-name' }, el('b', {}, name), ` ${count}대`));
+  return el('section', { className: 'poster', style: poster(best.name) }, el('div', { className: 'poster-in' }, el('div', { className: 'poster-text' }, title(best.name),
+    el('div', { className: 'poster-say' }, el('p', { className: 'poster-rate' }, mixed ? '이것만 채워도 시간당 ' : '시간당 ', el('b', {}, cookies(best.rate))),
+      el('p', { className: 'poster-fact' }, sellOf(j, best)), endOf(j, best))),
+    el('span', { className: 'slot poster-pic' }, pic(best.name, 192)),
+    now.length > 0 && el('div', { className: 'load' },
+      el('ol', { className: 'benches', style: { '--n': r.tables }, 'aria-label': `${j.bench} ${r.tables}대에 넣을 것` }, now.map(x => group(x.lots, short(x.recipe.name), x.recipe.name)), idle > 0 && group(idle, '비움')),
+      mixed ? el('p', { className: 'load-sum' }, '이렇게 섞으면 시간당', el('b', {}, cookies(r.first.rate)), `한 번에 ${cookies(r.first.net)}, ${span(r.first.minutes)}`)
+        : el('p', { className: 'load-sum' }, '한 번 채우면', el('b', {}, cookies(r.first.net)), `${span(r.first.minutes)} 걸림`))));
+}
+
+function ranksOf(j) {
+  const r = results[j.id];
+  return el('div', {}, el('ol', { className: 'own next', start: 2 }, r.ranks.slice(1, 3).map((x, i) => el('li', {}, el('span', { className: 'slot', style: { background: colorOf(x.name) } }, pic(x.name, 64)),
+    el('div', {}, el('p', { className: 'own-name' }, `${i + 2}순위 `, el('b', {}, x.name)), el('p', { className: 'quiet' }, sellOf(j, x)), endOf(j, x, 'quiet'),
+      el('p', { className: 'quiet' }, '한 번 채울 재료 ' + x.mats.filter(m => m.name !== '물병').map(m => `${m.name} ${n(m.count * r.lot * r.tables)}`).join(', '))),
+    el('p', { className: 'own-net' }, el('small', {}, '시간당'), el('b', {}, n(x.rate)))))), highOf(j));
+}
+
+function highOf(j) {
+  const { recipes, ranks } = results[j.id], level = Math.max(...recipes.map(x => x.level)), at = ranks.findIndex(x => x.level === level);
+  return at > 2 && el('p', { className: 'note' }, `${level}레벨 ${j.kind} 중에서는 ${ranks[at].name}${(ranks[at].name.at(-1).charCodeAt() - 0xAC00) % 28 ? '이' : '가'} 가장 낫고 ${at + 1}순위, 시간당 ${cookies(ranks[at].rate)}`);
+}
+
+function drawStock() {
+  const typed = r => state.stock[r.name]?.at > data.now - DEADLINE, worth = r => r.stock * Math.max(...r.out.map(o => Math.max(o.shop, o.player)));
+  const list = jobs().flatMap(j => results[j.id].recipes.filter(r => (r.stock >= 20 && worth(r) > 2000) || typed(r)).map(r => ({ j, r }))).sort((a, b) => worth(b.r) - worth(a.r));
+  $('stock').hidden = !list.length;
+  show('stock', el('div', {}, el('h2', {}, '아직 안 판 것'), el('p', { className: 'quiet' }, '이미 팔았으면 0으로')), el('ul', {}, list.map(({ j, r }) => {
+    const top = r.out.at(-1), since = data.jobs[j.id].recent[r.name]?.[0][0];
+    return el('li', {}, pic(r.name), el('div', {}, el('p', {}, el('b', {}, r.name), ' ', field('stock:' + r.name, r.stock, `${r.name} 남은 수`, v => put(state.stock, r.name, v == null ? v : { count: Math.round(v), at: data.now }), { step: 1 }), j.unit),
+      el('p', { className: 'quiet' }, [top.player > top.shop && `유저에게 ${cookies(top.player)}`, top.shop > 0 && `상점 ${cookies(top.shop)}`, since && `판매기한 ${when(since + DEADLINE)}`].filter(Boolean).join(', '))));
+  })));
+}
+
+const fold = (key, title, ...body) => el('details', { open: opened.has(key), ontoggle: e => { if (e.target.open) opened.add(key); else opened.delete(key); } }, el('summary', { 'data-key': key }, title), body);
+
+function ownedOf(j) {
+  const r = results[j.id], mats = [...new Set(r.recipes.flatMap(x => x.mats.map(m => m.name)))].filter(name => r.have[name] > 0), key = 'have:' + j.id, boxes = data.boxes ?? [], bag = data.bags?.length > 0, seen = boxes.length > 0 || bag;
+  const all = [...new Set(r.recipes.flatMap(x => x.mats.map(m => m.name)))].sort((a, b) => mats.includes(b) - mats.includes(a)), lateBoxes = boxes.filter(b => b.stale && mats.some(name => b.goods[name])).length;
+  const WHY = { off: () => '내가 뺌', price: x => `${x.missing[0]} 값이 없음`, used: () => '더 남는 것에 재료를 씀', stock: x => `안 판 ${n(x.stock)}${j.unit}부터 팔아야 함`, sold: () => '유저에게 오늘 팔 만큼 팔았고, 상점에 팔면 손해', loss: () => '만들수록 손해' };
+  const row = (o, i) => {
+    const x = o.recipe, rest = o.out - o.players, bundles = bundle(o.made);
+    const where = o.players < 1 ? '상점에' : rest >= 1 && x.out.some(g => g.shop > 0) ? `유저에게 ${n(o.players)}${j.unit}, 나머지는 상점에` : '유저에게';
+    return el('li', {}, el('span', { className: 'slot', style: { background: colorOf(x.name) } }, pic(x.name, 64)), el('div', {}, el('p', { className: 'own-name' }, `${i + 1}위 `, el('b', {}, x.name), ` ${n(o.made)}${j.unit}`, bundles && el('span', { className: 'quiet' }, ` ${bundles}`)),
+      el('p', { className: 'quiet' }, `${where} 팔기, ${j.bench} ${r.tables}대로 ${span(Math.max(1, Math.round(o.minutes)))}`),
+      el('p', { className: 'quiet' }, o.short ? `${o.short}${(o.short.at(-1).charCodeAt() - 0xAC00) % 28 ? '이' : '가'} 먼저 떨어짐` : '재료는 더 있지만 더 만들면 손해')),
+      el('p', { className: 'own-net' }, el('b', {}, `+${n(o.net)}`), el('small', {}, '재료값 빼고 남음')));
+  };
+  return [el('div', { className: 'head' }, el('h2', {}, `가진 재료로 만들 ${j.kind}`)),
+    r.owned.length ? el('ol', { className: 'own' }, r.owned.slice(0, 3).map(row)) : el('p', { className: 'quiet' }, shared ? Object.keys(state.have).length ? '적은 재료로 만들어 남는 것이 없음' : '아래에 가진 재료 수를 적으면 순위가 나옴' : !data.boxes ? '사이트가 예전 것으로 켜져 있음. 검은 창을 닫고 「제작추천 열기」를 다시 더블클릭' : seen ? '가진 재료만으로 만들어 남는 것이 없음. 재료를 그대로 파는 쪽이 나음' : '낙인이 켜진 채로 재료 상자를 한 번씩 열면 여기에 순위가 나옴. 상자 옆에 「내 상자로 표시」가 보이면 그것도 눌러야 함'),
+    seen && el('p', { className: 'note' }, bag ? '낙인이 센 상자와 가방에 든 재료로 계산. 서버 /가방에 든 것은 읽지 못함' : '낙인이 센 상자에 든 재료로 계산. ' + (data.bags ? '가방은 낙인 0.2.11을 넣고 접속하면 읽음' : '가방까지 보려면 검은 창을 닫고 「제작추천 열기」를 다시 더블클릭'), lateBoxes > 0 && `. 상자 ${lateBoxes}곳은 제작대에 재료를 넣은 뒤로 다시 열지 않아 실제보다 많이 셌을 수 있음`),
+    r.owned.length + r.unused.length > Math.min(3, r.owned.length) && fold('rest:' + j.id, `재료가 있는 다른 ${j.kind}`, el('table', {}, el('tbody', {}, [...r.owned.slice(3).map(o => [o.recipe, o.made, `+${cookies(o.net)}`]), ...r.unused.sort((a, b) => b.most - a.most).map(o => [o.recipe, o.most, WHY[o.why](o.recipe)])]
+      .map(([x, count, say]) => el('tr', {}, el('th', { scope: 'row' }, el('span', { className: 'name' }, pic(x.name), x.name)), el('td', { className: 'num' }, n(count) + j.unit), el('td', {}, say)))))),
+    fold(key, shared ? '가진 재료 적기' : '가진 재료 보고 고치기', el('ul', { className: 'have' }, all.map(name => el('li', {}, pic(name, 24), el('span', {}, name), field(`have:${j.id}:${name}`, r.have[name] ?? 0, `${name} 가진 수`, v => put(state.have, name, v == null ? v : { count: Math.round(v), was: r.seen[name] ?? 0 }), { step: 1 })))))];
+}
+
+const meter = (value, most, name) => el('td', { className: 'rate' }, el('div', { className: 'meter' }, el('i', { style: { width: Math.max(0, value / most * 100) + '%', background: colorOf(name) } }), el('b', {}, n(value))));
+const nameCell = (x, under) => el('th', { scope: 'row' }, el('button', { type: 'button', className: 'name', 'aria-expanded': String(opened.has(x.name)), 'data-key': 'row:' + x.name, onclick: () => change(() => { if (!opened.delete(x.name)) opened.add(x.name); }) }, pic(x.name), el('span', {}, x.name, under && el('small', {}, under))));
+
+function planOf(j) {
+  const r = results[j.id], opt = optionsFor(j.id), now = new Map(r.first.rows.map(x => [x.recipe, x.lots])), most = Math.max(1, ...r.recipes.map(x => x.missing.length ? 0 : x.rate));
+  const typed = (box, key, value, label) => field(`${key}:${j.id}`, value, `${j.bench} ${label}`, v => put(box, j.id, v || undefined));
+  const rows = r.plan.map(p => {
+    const x = p.recipe, sells = x.out.some(o => o.shop > 0), load = now.has(x) ? now.get(x) + '대' : '', made = n(p.made) + j.unit;
+    const where = p.players < 1 ? '상점' : p.made - p.players >= 1 && sells ? `유저에게 ${n(p.players)}${j.unit}, 나머지는 상점` : '유저에게';
+    return [el('tr', {}, nameCell(x, [load && `지금 ${load}`, `오늘 ${made}`, where].filter(Boolean).join(', ')), el('td', { className: 'num wide' }, el('b', {}, load)), el('td', { className: 'num wide' }, made), el('td', { className: 'wide' }, where), meter(x.rate, most, x.name)), detailOf(j, x)];
+  });
+  const low = Math.min(...r.plan.map(p => p.recipe.rate));
+  const why = x => x.off ? '내가 뺌' : x.missing.length ? `${x.missing[0]} 값이 없음` : x.rate <= 0 ? '만들수록 손해' : x.rate <= low ? '시급이 낮음' : x.mats.some(m => m.count * r.lot * (1 - r.saved) > m.limit - m.used) ? '재료가 모자람' : '팔릴 양이 적음';
+  const more = 'more:' + j.id, me = data.jobs[j.id], typedSpec = state.spec[j.id] ?? {}, graded = shared || 'thoth' in typedSpec || 'stone' in typedSpec ? [] : [me.thoth > 0 && `토트의 비약 ${pct(me.thoth)}`, me.stone > 0 && `현자의 돌 ${pct(me.stone)}`].filter(Boolean);
+  return [el('div', { className: 'head' }, el('h2', {}, `오늘 만들 ${j.kind}`), el('p', {}, typed(state.hours, 'hours', opt.hours, '돌릴 시간'), '시간 동안 ', typed(state.interval, 'interval', opt.interval, '채우는 간격(분)'), '분마다 채우면 ', el('b', {}, cookies(r.planNet)))),
+    rows.length ? el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, '이름'), el('th', { className: 'num wide' }, '지금'), el('th', { className: 'num wide' }, '오늘'), el('th', { className: 'wide' }, '팔 곳'), el('th', { className: 'num' }, '이것만 채우면 시간당'))), el('tbody', {}, rows)) : el('p', { className: 'quiet' }, '지금 값으로는 만들수록 손해'),
+    graded.length > 0 && el('p', { className: 'note' }, `등급은 게임 기록에서 읽음: 최근 하루 ${graded.join(', ')}`),
+    r.others.length > 0 && fold(more, `다른 ${j.kind} ${r.others.length}가지`,
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, '이름'), el('th', { className: 'wide' }, '까닭'), el('th', { className: 'num' }, '이것만 채우면 시간당'))),
+        el('tbody', {}, r.others.map(x => [el('tr', {}, nameCell(x, why(x)), el('td', { className: 'wide' }, why(x)), x.missing.length ? el('td', { className: 'num' }, '모름') : meter(x.rate, most, x.name)), detailOf(j, x)]))))];
+}
+
+function detailOf(j, x) {
+  if (!opened.has(x.name)) return null;
+  const r = results[j.id], sum = `한 ${j.unit} ${x.secs}초, ${j.bench} 한 대 ${r.lot}${j.unit} ${span(x.minutes)}` + (x.missing.length ? '' : `, 재료값 한 ${j.unit} ${cookies(x.cost)}`);
+  const grade = o => el('tr', {}, el('th', { scope: 'row' }, gradeOf(x, o)), el('td', { className: 'num' }, pct(o.share)), el('td', { className: 'num' }, o.shop ? n(o.shop) : '안 삼'), el('td', { className: 'num' }, o.player ? n(o.player) : '없음'), el('td', { className: 'num' }, o.player ? n(o.cap) + j.unit : ''));
+  const limit = m => m.unit === 0 && [' 하루 ', limitField('limit:' + x.name, m), '개까지', m.used > 0 && `, 이미 ${n(m.used)}개 씀`];
+  return el('tr', { className: 'detail' }, el('td', { colSpan: 5 }, el('p', {}, sum),
+    el('table', {}, el('thead', {}, el('tr', {}, ['등급', '확률', '상점', '유저에게', '오늘 더 팔릴 수'].map((t, i) => el('th', { className: i ? 'num' : '' }, t)))), el('tbody', {}, x.out.toReversed().map(grade), x.burnt > 0 && el('tr', {}, el('th', { scope: 'row' }, '탄 요리'), el('td', { className: 'num' }, pct(x.burnt)), el('td', { colSpan: 3 })))),
+    el('ul', {}, x.mats.map(m => el('li', {}, pic(m.name, 24), el('span', {}, `${m.name} ${m.count}개`), el('span', { className: 'quiet' }, '개당 ', costField('cost:' + x.name, m), limit(m) || ` ${m.from}`)))),
+    el('button', { type: 'button', className: 'plain', 'data-key': 'off:' + x.name, onclick: () => change(() => { state.off = x.off ? state.off.filter(o => o !== x.name) : [...state.off, x.name]; }) }, x.off ? '추천에 다시 넣기' : '추천에서 빼기')));
+}
+
+function goodsOf(j) {
+  const r = results[j.id], first = state.goods === 'first', list = shopping(r, first ? r.first.rows : r.plan, first ? 0 : r.saved);
+  if (!list.length) return null;
+  const pick = (key, text) => el('button', { type: 'button', 'aria-pressed': String(state.goods === key), 'data-key': `goods:${key}:${j.id}`, onclick: () => change(() => { state.goods = key; }) }, text);
+  return [el('div', { className: 'head' }, el('h2', {}, `${j.bench} 재료`), el('div', { className: 'choice', role: 'group', 'aria-label': '재료 범위' }, pick('first', '한 번 채울 만큼'), pick('day', '오늘 만들 만큼')), el('p', {}, '살 것 모두 ', el('b', {}, cookies(list.reduce((t, m) => t + m.cost, 0))))),
+    el('table', { className: 'goods' }, el('thead', {}, el('tr', {}, el('th', {}, '이름'), el('th', { className: 'num count' }, '수'), el('th', { className: 'num' }, '개당'), el('th', { className: 'num' }, '쿠키'))),
+      el('tbody', {}, list.map(m => el('tr', {}, el('th', { scope: 'row' }, el('span', { className: 'name' }, pic(m.name), el('span', {}, m.name, el('small', {}, `${n(m.count)}개`, bundle(m.count) && ` (${bundle(m.count)})`)))), el('td', { className: 'num count' }, el('b', {}, n(m.count)), el('small', {}, bundle(m.count))),
+        el('td', { className: 'num' }, costField('price:' + j.id, m)), el('td', { className: 'num' }, m.unit ? n(m.cost) : '직접 구함'))))), shardNote(list), sugarNote(j)];
+}
+
+function shardNote(list) {
+  const swaps = list.filter(m => m.shard), { name, price } = swaps[0]?.shard ?? {}, count = swaps.reduce((t, m) => t + Math.ceil(m.count / m.shard.per), 0);
+  return count > 0 && el('p', { className: 'note' }, `${swaps.map(m => m.name).join(', ')}: ${name} `, el('b', {}, `${n(count)}개`), `로 교환. 조각은 여섯 가지 중 가장 싼 것, 한 개 ${cookies(price)}`);
+}
+
+function sugarNote(j) {
+  const r = results[j.id], m = r.recipes.find(x => x.name === '산들바람의 비약')?.mats.find(x => x.name === '설탕');
+  if (!m || m.unit !== 0 || m.limit === Infinity) return null;
+  const more = 10000, gain = evaluate(j.id, data, { ...optionsFor(j.id), limits: { ...state.limits, 설탕: m.limit + more } }).planNet - r.planNet;
+  return gain > 500 && el('p', { className: 'note' }, `설탕 ${n(more)}개를 더 구하면 산들바람을 더 만들어 `, el('b', {}, `+${cookies(gain)}`));
+}
+
+function drawBasis() {
+  const a = raw.jobs['연금술사'], c = raw.jobs['요리사'], s = data.shares['이슬의 비약'], all = s && Object.values(s).reduce((x, y) => x + y, 0), dew = results['연금술사']?.recipes.find(r => r.name === '이슬의 비약')?.out.at(-1);
+  const edited = ['over', 'limits', 'stock', 'have', 'hours', 'interval'].reduce((t, k) => t + Object.keys(state[k]).length, state.off.length), item = (name, text) => [el('dt', {}, name), el('dd', {}, text)];
+  $('basis').hidden = false;
+  show('basis', el('summary', {}, '계산 기준'), el('dl', {},
+    item('시간당 쿠키', '지금 제작대를 한 번 채워서 남는 돈을 한 시간으로 바꾼 값. 재료값과 수수료를 뺐고, 유저에게 다 못 팔 만큼은 상점에 파는 것으로 셈. 유저에게 팔 몫이 다 차면 내려감'),
+    item('순위', '이것 하나로 제작대를 모두 채웠을 때 시간당 남는 돈이 큰 순서. 한 번 채울 재료도 못 구하는 것은 뺌'),
+    shared ? item('제작 시간', '숙련도, 도감, 갈증에 가루나 손질까지 쓴 시간. 토트의 비약과 현자의 돌은 적은 몫만큼만 셈') : item('게임 기록', [a && `연금술사 ${a.level}레벨, 막자 ${a.tool}강`, c && `요리사 ${c.level}레벨`].filter(Boolean).join(', ') + '. 제작 시간에는 숙련도, 도감, 갈증, 가루와 손질이 모두 들어감'),
+    !shared && a && item('비약 등급', `최근 하루에 만든 비약의 ${pct(a.thoth)}는 토트의 비약이, ${pct(a.stone)}는 현자의 돌이 듣는 동안 만든 것으로 계산` + (dew && all ? `. 이슬의 비약 희귀는 계산 ${pct(dew.share)}, 실제로 판 것 ${pct((s.RARE ?? 0) / all)}` : '')),
+    item('유저에게 파는 값', shared ? '거래된 것 가운데 싸게 팔린 값(아래 10%)에서 수수료 3%를 뺌. 하루에 거래량의 5%만 팔린다고 봄' : '최근에 판 값과 거래소 평균 가운데 낮은 쪽, 판 적이 없으면 싸게 팔린 값(아래 10%). 수수료 3%를 뺌. 하루에 거래량의 5%나 내가 가장 많이 판 날만큼만 팔린다고 봄'),
+    item('상점에 파는 값', '세 시간마다 바뀌고 많이 팔면 내려감. 오늘 벌이는 지금 값이 이어질 때의 계산'),
+    item('가진 재료', (shared ? '적어 넣은 수로 계산. ' : '낙인이 적어 둔 상자와 가방 기록. ') + '함께 쓰는 재료는 하나에 더 많이 남는 것부터 나눠 주므로 순위대로 모두 만들 수 있음. 재료도 팔면 돈이 되므로 재료값을 뺀 돈으로 비교' + (shared ? '' : '. 고친 수는 게임에서 그 재료의 수가 바뀌면 낙인이 센 수로 돌아감')),
+    item('재료값', (shared ? '거래소 평균' : '모드에 적은 값, 이틀 안에 산 값, 거래소 평균 순서') + '. 감자나 설탕 같은 기본 재료는 교환 상인 팀버에게 직업 조각을 주고 바꾸는 값(조각 한 개에 감자 192개, 꿀 16병). 위의 스위치를 끄면 ' + (shared ? '직접 구한 것으로 봄' : '모드에 적은 값을 먼저 씀')),
+    item('내 기록', shared ? '적은 숫자는 이 브라우저에만 저장됨' : '장부와 게임 로그는 이 컴퓨터에서 읽기만 하고 밖으로 보내지 않음')),
+    edited > 0 && el('button', { type: 'button', className: 'plain', onclick: () => change(() => { Object.assign(state, { over: {}, limits: {}, stock: {}, have: {}, hours: {}, interval: {}, off: [] }); }) }, `고친 값 ${edited}개 되돌리기`));
+}
+
+async function saveShare() {
+  const [{ pack }, ...files] = await Promise.all([import('./share.js'), ...['index.html', 'style.css', 'calc.js', 'look.js', 'app.js'].map(f => fetch(f).then(r => r.text()))]);
+  el('a', { href: URL.createObjectURL(new Blob([pack(files, raw)], { type: 'text/html' })), download: '기린월드 제작추천.html' }).click();
+}
+function drawPopups() {
+  show('fetched', shared ? el('label', {}, '저장한 파일 고르기 ', el('input', { type: 'file', accept: '.json', onchange: async e => {
+    try { state.market = readMarket(JSON.parse(await e.target.files[0].text())); change(() => {}); load(); $('fetch').hidePopover(); }
+    catch { show('fetched', '거래소 시세 파일이 아님. 화면을 새로 고치고 다시 골라 주세요'); }
+  } })) : '이 화면으로 돌아오면 바로 반영');
+  if (shared) return;
+  show('share', el('h2', {}, '마을원에게 보내기'), el('p', {}, '파일 하나로 저장됨. 받은 사람은 열어서 자기 숙련도와 강화를 적고 씀'),
+    el('p', { className: 'quiet' }, '내 장부, 가방, 스펙은 들어가지 않음. ' + (raw.market ? `거래소 평균은 ${when(raw.market.updatedAt)} 것이 들어가고, 상점 시세는 열 때마다 새로 받음` : '')),
+    !raw.market ? el('p', { className: 'late' }, '거래소 평균을 먼저 받아 주세요') : !raw.boxes || !Object.values(raw.market.items).some(i => 'low' in i) ? el('p', { className: 'late' }, '검은 창을 닫고 「제작추천 열기」를 다시 더블클릭한 뒤에 저장해 주세요')
+      : el('button', { type: 'button', className: 'send', onclick: saveShare }, '파일 저장'));
+}
+
+const BLANK = { level: 30, tool: 0, codex: {}, thoth: 0, stone: 0, days: {}, recent: {} };
+let asked = 0;
+
+async function loadShared() {
+  const mine = state.market, draw = shop => { raw = { shared: true, now: Date.now(), shop, market: mine?.updatedAt > shared.market.updatedAt ? mine : shared.market, jobs: { 연금술사: BLANK, 요리사: BLANK }, shares: {} }; drawPopups(); render(); };
+  const old = raw?.shop ?? shared.shop, due = Date.now() > new Date(old.nextAt).getTime();
+  draw(old);
+  if (Date.now() - asked < (due ? 6e4 : 6e5)) return;
+  asked = Date.now();
+  try { const r = await fetch('https://giraffemc.com/prices.json'); draw(readShop(await r.json())); } catch { draw({ ...old, error: true }); }
+}
+async function load() {
+  if (shared) return loadShared();
+  let answer = null, trouble = '사이트를 켜 둔 검은 창이 닫혔어요. 「제작추천 열기」를 다시 더블클릭해 주세요.';
+  try { const r = await fetch('/api/data'); if (r.ok) answer = await r.json(); else trouble = '자료를 읽지 못했어요. 같이 뜬 검은 창에 이유가 적혀 있어요.'; } catch { /* 서버가 꺼져 있다 */ }
+  if (answer && !answer.shop) { answer = null; trouble = '상점 시세를 받지 못했어요. 인터넷을 확인하고 새로 고쳐 주세요.'; }
+  if (!answer) { show(raw ? 'times' : 'posters', el('p', { className: raw ? 'late' : 'wait' }, trouble)); return; }
+  raw = answer; drawPopups(); render();
+}
+
+let read = 0; const refresh = () => { if (document.visibilityState === 'visible' && Date.now() - read > 3000 && !document.activeElement?.matches?.('input.type')) { read = Date.now(); load(); } };
+addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh);
+setInterval(() => { if (raw?.shop && Date.now() > new Date(raw.shop.nextAt).getTime() + 90000 && Date.now() - read > 120000) refresh(); }, 30000);
+read = Date.now(); load();
+
+</script>
+</body>
+</html>
