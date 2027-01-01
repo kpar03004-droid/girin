@@ -51,6 +51,23 @@ kbd { padding: 0 6px; border: 1px solid var(--line); border-radius: 4px; font: i
 .fetch > .send { margin-top: 16px; }
 .fetch input { display: block; width: 100%; margin-top: 4px; font: inherit; font-size: 14px; }
 
+/* 농사 타이머 */
+.farm { margin-bottom: 20px; border-block: 1px solid var(--line); }
+.farm summary { width: auto; color: var(--ink); }
+.farm summary b { margin-right: 16px; }
+.farm ul { display: flex; flex-wrap: wrap; gap: 8px 40px; }
+.farm li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 40px; }
+.farm li.due { padding-inline: 12px; background: #f2c14e; color: #14181a; }
+.farm li.due .send { background: #14181a; color: #fff; }
+.farm-name { font-weight: 600; }
+.farm .left { min-width: 3.2em; font-size: 22px; }
+.farm .left:empty { display: none; }
+.farm select { padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--well); color: var(--ink); font: inherit; font-size: 14px; line-height: 24px; }
+.farm-sound { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; padding: 12px 0 4px; font-size: 14px; }
+.farm-sound label { display: flex; align-items: center; gap: 8px; }
+.farm input[type=range] { width: 160px; accent-color: var(--ink); }
+.farm > .quiet { padding-bottom: 12px; }
+
 /* 왼쪽은 비약, 오른쪽은 요리 */
 .columns { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 24px; }
 .columns > :only-child { grid-column: 1 / -1; }
@@ -211,6 +228,7 @@ summary { width: fit-content; padding: 12px 0; color: var(--soft); cursor: point
   <div class="times" id="times"></div>
 </header>
 <main>
+  <details class="farm" id="farm"></details>
   <div class="columns" id="posters"><p class="wait">시세를 읽는 중</p></div>
   <section class="stock" id="stock" hidden></section>
   <div class="columns columns--lists" id="lists"></div>
@@ -1058,6 +1076,67 @@ function drawPopups() {
     !raw.market ? el('p', { className: 'late' }, '거래소 평균을 먼저 받아 주세요') : !raw.boxes || !Object.values(raw.market.items).some(i => 'low' in i) ? el('p', { className: 'late' }, '검은 창을 닫고 「제작추천 열기」를 다시 더블클릭한 뒤에 저장해 주세요')
       : el('button', { type: 'button', className: 'send', onclick: saveShare }, '파일 저장'));
 }
+
+
+const TIMERS = [
+  { key: 'crop', name: '수확', start: '심었음', due: '수확할 때', list: [[12, '제철 작물'], [15, '제철 아닌 작물']] },
+  { key: 'water', name: '물', start: '물 채웠음', due: '물 채울 때', list: [[9, '화분통만'], [12, '구리 스프링클러'], [18, '강철 스프링클러'], [30, '황금 스프링클러'], [45, '네더 스프링클러']] },
+  { key: 'own', name: '직접 정하기', start: '시작', due: '정한 시간이 됨' }];
+const TONES = { 종: [['triangle', 1319, 0, .9], ['triangle', 988, .45, 1.1]], 삐삐: [['square', 1760, 0, .18], ['square', 1760, .25, .18], ['square', 1760, .5, .18]], 사이렌: [['sawtooth', 740, 0, .5], ['sawtooth', 1109, .5, .5], ['sawtooth', 740, 1, .5]] };
+const farm = state.farm ??= { pick: { crop: 15, water: 12, own: 10 }, ends: {}, volume: 80, tone: '종', open: !shared };
+const keepFarm = () => localStorage.setItem(KEEP, JSON.stringify(state)), LOUD = 3e5;
+const told = new Set(TIMERS.map(t => t.key).filter(k => farm.ends[k] <= Date.now()));
+let audio = null, beat = 0;
+const wake = () => { audio ??= new AudioContext(); return audio.resume(); };
+function ring() {
+  if (!audio || !farm.volume) return;
+  for (const [type, frequency, from, long] of TONES[farm.tone]) {
+    const at = audio.currentTime + .05 + from, tone = new OscillatorNode(audio, { type, frequency }), gain = new GainNode(audio, { gain: 0 });
+    gain.gain.setValueAtTime((farm.volume / 100) ** 2, at); gain.gain.setValueAtTime((farm.volume / 100) ** 2, at + long * .4); gain.gain.exponentialRampToValueAtTime(.0001, at + long);
+    tone.connect(gain).connect(audio.destination); tone.start(at); tone.stop(at + long);
+  }
+}
+const leftOf = key => { const s = Math.ceil((farm.ends[key] - Date.now()) / 1000); return s > 0 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : ''; };
+function startTimer(key) {
+  farm.ends[key] = Date.now() + farm.pick[key] * 60000; told.delete(key); keepFarm(); wake();
+  if (globalThis.Notification?.permission === 'default') Notification.requestPermission();
+  drawFarm(); render();
+}
+function stopTimer(key) { delete farm.ends[key]; told.delete(key); keepFarm(); drawFarm(); render(); }
+function drawFarm() {
+  const box = $('farm'); box.open = farm.open; box.ontoggle = () => { farm.open = box.open; keepFarm(); };
+  show('farm', el('summary', {}, el('b', {}, '농사 타이머'), el('span', { id: 'farm-now' })),
+    el('ul', {}, TIMERS.map(({ key, name, start, due, list }) => {
+      const on = key in farm.ends, over = on && !leftOf(key), set = v => { farm.pick[key] = v; keepFarm(); };
+      return el('li', { className: over ? 'due' : '' }, el('span', { className: 'farm-name' }, name),
+        list ? el('select', { 'aria-label': name + ' 시간', onchange: e => set(+e.target.value) }, list.map(([m, text]) => el('option', { value: m, selected: m === farm.pick[key] }, `${text} ${m}분`)))
+          : el('label', {}, el('input', { type: 'number', className: 'type', min: 1, max: 600, step: 1, value: farm.pick[key], 'aria-label': '직접 정한 시간(분)', onchange: e => { set(Math.min(600, Math.max(1, Math.round(+e.target.value) || 1))); e.target.value = farm.pick[key]; } }), '분'),
+        el('b', { id: 'left-' + key, className: 'left' }, over ? due : on ? leftOf(key) : ''),
+        el('button', { type: 'button', className: 'send', onclick: () => startTimer(key) }, on ? '다시 ' + start : start),
+        on && el('button', { type: 'button', className: 'plain', onclick: () => stopTimer(key) }, over ? '울림 끄기' : '취소'));
+    })),
+    el('p', { className: 'farm-sound' }, el('label', {}, '소리 ', el('select', { onchange: e => { farm.tone = e.target.value; keepFarm(); wake().then(ring); } }, Object.keys(TONES).map(t => el('option', { selected: t === farm.tone }, t)))),
+      el('label', {}, '크기 ', el('input', { type: 'range', min: 0, max: 100, step: 5, value: farm.volume, onchange: e => { farm.volume = +e.target.value; keepFarm(); wake().then(ring); } })),
+      el('button', { type: 'button', className: 'plain', onclick: () => wake().then(ring) }, '들어 보기'), el('span', { id: 'farm-mute', className: 'late' })),
+    el('p', { className: 'quiet' }, '제철: 봄 상추·오이·토마토, 여름 옥수수·애호박·고추, 가을 무·양배추·고구마, 겨울 양파·레몬·키위. 물이 마르면 자라는 것도 멈춤. 이 화면을 켜 두어야 울림'));
+  tick();
+}
+function tick() {
+  const on = TIMERS.filter(t => t.key in farm.ends), over = on.filter(t => !leftOf(t.key)), fresh = over.filter(t => !told.has(t.key));
+  if (fresh.length) {
+    for (const t of fresh) { told.add(t.key); if (globalThis.Notification?.permission === 'granted') try { new Notification(t.due, { body: '기린월드 농사 타이머', tag: t.key }); } catch { /* 휴대폰 크롬은 이 방식의 알림을 막는다 */ } }
+    return drawFarm();
+  }
+  for (const t of on) if (leftOf(t.key)) $('left-' + t.key).textContent = leftOf(t.key);
+  $('farm-now').textContent = on.map(t => over.includes(t) ? t.due : `${t.name} ${leftOf(t.key)}`).join(', ');
+  $('farm-mute').textContent = on.length && audio?.state !== 'running' ? '화면을 한 번 눌러야 소리가 남' : '';
+  if (over.length) document.title = over.map(t => t.due).join(', ');
+  if (over.some(t => Date.now() - farm.ends[t.key] < LOUD) && Date.now() - beat > 2000) { beat = Date.now(); ring(); }
+}
+document.addEventListener('pointerdown', wake);
+
+new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 500)']))).onmessage = tick;
+drawFarm();
 
 const BLANK = { level: 30, tool: 0, codex: {}, thoth: 0, stone: 0, days: {}, recent: {} };
 let asked = 0;
